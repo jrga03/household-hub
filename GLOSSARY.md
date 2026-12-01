@@ -35,7 +35,7 @@ Whether an account is **Household** (every member sees it and it counts toward h
 _Avoid_: Private, shared, scope
 
 **Retired**:
-An account, group, category or payday no longer in use. It leaves the main list and the pickers but keeps its history, stays under a Retired view, and can be unretired. A group retires only once its categories are retired. A payday retires only once no budget in force from this month has a portion on it. A category holding money retires only after its money moves into another category.
+An account, group, category or payday no longer in use. It leaves the main list and the pickers but keeps its history (a record that already uses it can keep it when edited), stays under a Retired view, and can be unretired. A group retires only once its categories are retired. A payday retires only once no budget in force from this month has a portion on it. A category holding money retires only after its money moves into another category.
 _Avoid_: Archived, closed, deleted
 
 **Deleted**:
