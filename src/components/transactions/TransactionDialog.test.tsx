@@ -267,6 +267,33 @@ describe("TransactionEditor", () => {
     });
   });
 
+  it("says why a Personal account has nothing to transfer to", async () => {
+    await createAccount(MEMBER, { name: "BPI", type: "bank", startingBalanceCents: parsePHP("0") });
+    await createAccount(MEMBER, {
+      name: "Cash",
+      type: "cash",
+      startingBalanceCents: parsePHP("0"),
+    });
+    await createAccount(MEMBER, {
+      name: "GCash",
+      type: "e_wallet",
+      startingBalanceCents: parsePHP("0"),
+      visibility: "personal",
+    });
+    renderEditor(vi.fn());
+    fireEvent.click(await screen.findByRole("radio", { name: "Move money" }));
+
+    expect(await screen.findByLabelText("To")).not.toHaveAccessibleDescription();
+    fireEvent.click(screen.getByLabelText("From"));
+    fireEvent.click(await screen.findByRole("option", { name: "GCash (Personal)" }));
+
+    const to = screen.getByLabelText("To");
+    expect(to).toHaveTextContent("No other Personal account");
+    expect(to).toHaveAccessibleDescription(
+      "Money between Personal and Household accounts isn't a transfer. Record it as income or spending."
+    );
+  });
+
   it("finds an account by its type's name", async () => {
     await createAccount(MEMBER, { name: "BPI", type: "bank", startingBalanceCents: parsePHP("0") });
     await createAccount(MEMBER, {

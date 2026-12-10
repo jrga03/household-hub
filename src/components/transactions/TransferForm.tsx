@@ -31,7 +31,7 @@ import {
   type TransferInput,
 } from "@/lib/commands/transfers";
 import type { Cents } from "@/lib/currency";
-import { sameOwnership } from "@/lib/events/ownership";
+import { sameOwnership, VISIBILITY_LABELS } from "@/lib/events/ownership";
 import {
   DESCRIPTION_MAX_LENGTH,
   isTransactionStatus,
@@ -359,12 +359,21 @@ export function TransferForm({
             />
           )}
         </Field>
-        <Field label="To">
+        <Field
+          label="To"
+          hint={
+            from && toChoices.length === 0
+              ? "Money between Personal and Household accounts isn't a transfer. Record it as income or spending."
+              : undefined
+          }
+        >
           {(control) => (
             <AccountSelect
               {...control}
               name="toAccountId"
-              placeholder="No other account"
+              placeholder={
+                from ? `No other ${VISIBILITY_LABELS[from.visibility]} account` : "No other account"
+              }
               accounts={toChoices}
               value={shownToId}
               onValueChange={setToId}
