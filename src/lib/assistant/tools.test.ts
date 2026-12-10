@@ -605,6 +605,87 @@ describe("add_transaction", () => {
     });
   });
 
+  describe("out_of_pocket", () => {
+    const expense = {
+      amount: "500",
+      category_id: "",
+      description: "Groceries",
+      out_of_pocket: true,
+    };
+
+    it("proposes an out-of-pocket expense on a Household account", async () => {
+      const { result, proposal } = await run("add_transaction", {
+        ...expense,
+        account_id: gcashId,
+        category_id: groceriesId,
+      });
+
+      expect(proposal).toMatchObject({ accountId: gcashId, outOfPocket: true });
+      expect(result.proposed).toMatchObject({ outOfPocket: true });
+    });
+
+    it("answers income with an error", async () => {
+      const { result, proposal } = await run("add_transaction", {
+        ...expense,
+        type: "income",
+        account_id: gcashId,
+      });
+
+      expect(result).toEqual({ error: "Only an expense can be out-of-pocket." });
+      expect(proposal).toBeNull();
+    });
+
+    it.each([
+      ["a credit card", { type: "credit_card" }],
+      ["a Personal account", { type: "cash", visibility: "personal" }],
+    ] as const)("answers %s with an error", async (_name, kind) => {
+      const account = await createAccount(MEMBER, {
+        name: "Card or wallet",
+        startingBalanceCents: parsePHP("0"),
+        payingAccountId: kind.type === "credit_card" ? gcashId : undefined,
+        ...kind,
+      });
+
+      const { result } = await run("add_transaction", {
+        ...expense,
+        account_id: account.id,
+        category_id: groceriesId,
+      });
+
+      expect(result).toEqual({
+        error:
+          "Card or wallet can't pay the member back. Choose a Household account that isn't a credit card.",
+      });
+    });
+
+    it("uses the only account that can pay the member back when none is given", async () => {
+      await createAccount(MEMBER, {
+        name: "My wallet",
+        type: "cash",
+        startingBalanceCents: parsePHP("0"),
+        visibility: "personal",
+      });
+
+      const { proposal } = await run("add_transaction", { ...expense, category_id: groceriesId });
+
+      expect(proposal).toMatchObject({ accountId: gcashId, outOfPocket: true });
+    });
+
+    it("answers no account with an error telling the model to ask, once several can pay back", async () => {
+      await createAccount(MEMBER, {
+        name: "Household cash",
+        type: "cash",
+        startingBalanceCents: parsePHP("0"),
+      });
+
+      const { result } = await run("add_transaction", { ...expense, category_id: groceriesId });
+
+      expect(result).toEqual({
+        error: "No account given. Ask the member which Household account pays them back.",
+      });
+    });
+  });
+
   it("answers a category that can't hold money in the account with an error", async () => {
     const mine = await createGroup(MEMBER, { name: "Mine", visibility: "personal" });
     const travel = await createCategory(MEMBER, { name: "Travel", groupId: mine.id });

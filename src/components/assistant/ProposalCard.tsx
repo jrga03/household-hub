@@ -18,6 +18,7 @@ import {
 } from "@/components/transactions/CategorySelect";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCategoryList } from "@/hooks/useCategories";
+import { canBeOutOfPocket } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
 import {
   DISMISSED,
@@ -46,11 +47,12 @@ export function ProposalCard({
   const accounts = useAccounts();
   const categories = useCategoryList();
   if (!accounts || !categories) return null;
+  const usable = accounts.filter(canSee(actor.userId));
   return (
     <ProposalForm
       item={item}
       actor={actor}
-      accounts={accounts.filter(canSee(actor.userId))}
+      accounts={item.proposal.outOfPocket ? usable.filter(canBeOutOfPocket) : usable}
       categories={categories}
       onDecide={onDecide}
     />
@@ -94,7 +96,13 @@ function ProposalForm({
       };
       try {
         // The card's own id, so confirming again after a lost decision records nothing new.
-        await addTransaction(actor, { ...recorded, id: transactionId, status: "cleared" });
+        // The payer is always the member who confirms (ADR 0012).
+        await addTransaction(actor, {
+          ...recorded,
+          id: transactionId,
+          status: proposal.outOfPocket ? "pending" : "cleared",
+          paidByUserId: proposal.outOfPocket ? actor.userId : null,
+        });
       } catch (caught) {
         return errorMessage(caught, "Couldn't record the transaction.");
       }
@@ -137,6 +145,7 @@ function ProposalForm({
         />
         <p className="text-body text-muted-foreground">
           {kind === "income" ? "Income" : "Expense"}
+          {proposal.outOfPocket && " · Out-of-pocket, paid by you"}
           {proposal.notes && ` · ${proposal.notes}`}
         </p>
       </div>
