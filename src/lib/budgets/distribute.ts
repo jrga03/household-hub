@@ -7,13 +7,8 @@
 
 import { isCreditCard } from "@/lib/accounts/events";
 import { getAccount, type AccountRow } from "@/lib/accounts/projection";
-import {
-  canHoldMoneyIn,
-  categoriesInUse,
-  readCategoryList,
-  type CategoryList,
-  type CategoryRow,
-} from "@/lib/categories/projection";
+import { categoryChoices } from "@/lib/categories/choices";
+import { readCategoryList, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
 import { addCentsTo, diffCents, sumCents, ZERO_CENTS, type Cents } from "@/lib/currency";
 import { db } from "@/lib/dexie/db";
 import { sameOwnership } from "@/lib/events/ownership";
@@ -46,7 +41,7 @@ export const canReceive = (account: AccountRow | undefined, source: AccountRow) 
 
 /** Categories in use the account can hold, in the Categories screen's order. */
 export const categoriesHeldBy = (list: CategoryList, account: AccountRow): CategoryRow[] =>
-  categoriesInUse(list).filter((category) => canHoldMoneyIn(category, account));
+  categoryChoices(list, account, null);
 
 /** The portions on the paydays, summed; null when none is on them. */
 function portionsOn(portions: Portion[], paydayIds: string[]): Cents | null {

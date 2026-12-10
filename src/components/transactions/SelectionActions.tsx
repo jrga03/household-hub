@@ -5,7 +5,7 @@ import { undoToast } from "@/components/app/withUndo";
 import { Combobox } from "@/components/app/Combobox";
 import {
   categoryComboboxChoices,
-  UNASSIGNED,
+  categoryIdOf,
   type CategoryChoiceGroup,
 } from "@/components/transactions/CategorySelect";
 import type { AccountRow } from "@/lib/accounts/projection";
@@ -133,7 +133,7 @@ export function SelectionActions({
 
   const changeCategory = (value: string) =>
     runBulk(
-      () => changeTransactionsCategory(actor, transactionIds, value === UNASSIGNED ? null : value),
+      () => changeTransactionsCategory(actor, transactionIds, categoryIdOf(value)),
       (result) =>
         toast.success(
           `Changed the category of ${countOf(result.changed.length, "transaction", "transactions")}`

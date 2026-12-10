@@ -25,8 +25,10 @@ import {
   refuseRetired,
   requireAccount,
   requireCardFor,
-  requireCategoryFor,
+  refuse,
+  requireCategory,
 } from "./records";
+import { categoryProblem } from "@/lib/categories/choices";
 
 export type AllocationInput = AllocationDetails;
 
@@ -45,11 +47,13 @@ function refuseCard(account: AccountRow): void {
 }
 
 /** The envelope's category or card, once it fits the account; null for Unassigned. */
-function requireEnvelopeFor(envelope: Envelope, account: AccountRow) {
+async function requireEnvelopeFor(envelope: Envelope, account: AccountRow) {
   if (envelope.kind === "unassigned") return null;
-  return envelope.kind === "category"
-    ? requireCategoryFor(envelope.id, account)
-    : requireCardFor(envelope.id, account);
+  if (envelope.kind === "card_payment") return requireCardFor(envelope.id, account);
+  const category = await requireCategory(envelope.id);
+  // Retired is checked by the caller, only where money goes in.
+  refuse(categoryProblem(category, account, category.id));
+  return category;
 }
 
 /**

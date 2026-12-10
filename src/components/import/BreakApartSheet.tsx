@@ -7,10 +7,10 @@ import { Field } from "@/components/app/Field";
 import { Input } from "@/components/app/Input";
 import { Money } from "@/components/app/Money";
 import {
-  categoryChoices,
+  categoryChoiceGroups,
   CategorySelect,
   shownCategory,
-  UNASSIGNED,
+  categoryIdOf,
 } from "@/components/transactions/CategorySelect";
 import { PaidFromSelect, usePaidFrom } from "@/components/transactions/PaidFromSelect";
 import type { AccountRow } from "@/lib/accounts/projection";
@@ -151,7 +151,7 @@ function PartFields({
   categories: CategoryList;
   onChange: (changes: Partial<DraftPart>) => void;
 }) {
-  const choices = categoryChoices(categories, card, part.categoryId);
+  const choices = categoryChoiceGroups(categories, card, part.categoryId);
   return (
     <div className="grid grid-cols-1 gap-3 @[480px]:grid-cols-2">
       <Field label="Amount">
@@ -173,7 +173,7 @@ function PartFields({
             {...control}
             choices={choices}
             value={shownCategory(choices, part.categoryId)}
-            onValueChange={(value) => onChange({ categoryId: value === UNASSIGNED ? null : value })}
+            onValueChange={(value) => onChange({ categoryId: categoryIdOf(value) })}
           />
         )}
       </Field>

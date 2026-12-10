@@ -10,10 +10,10 @@ import { Label } from "@/components/app/Label";
 import { Money } from "@/components/app/Money";
 import { Notice } from "@/components/app/Notice";
 import {
-  categoryChoices,
+  categoryChoiceGroups,
   CategorySelect,
   shownCategory,
-  UNASSIGNED,
+  categoryIdOf,
 } from "@/components/transactions/CategorySelect";
 import { DirectionChoice } from "@/components/transactions/EntryFields";
 import { PaidFromToggle, usePaidFrom } from "@/components/transactions/PaidFromSelect";
@@ -285,7 +285,7 @@ function DraftFields({
   card: AccountRow | undefined;
   categories: CategoryList;
 }) {
-  const choices = categoryChoices(categories, card, draft.categoryId);
+  const choices = categoryChoiceGroups(categories, card, draft.categoryId);
   const edit = (changes: DraftChanges) => editOrWarn(draft.id, changes);
 
   return (
@@ -334,7 +334,7 @@ function DraftFields({
           id="draft-category"
           choices={choices}
           value={shownCategory(choices, draft.categoryId)}
-          onValueChange={(value) => edit({ categoryId: value === UNASSIGNED ? null : value })}
+          onValueChange={(value) => edit({ categoryId: categoryIdOf(value) })}
         />
       </div>
       {draft.type === "expense" && draft.categoryId === null && (

@@ -53,7 +53,13 @@ import {
   useFocusNewEntry,
   type EntryProblems,
 } from "./EntryFields";
-import { categoryChoices, CategorySelect, isCategoryChoice, UNASSIGNED } from "./CategorySelect";
+import {
+  categoryChoiceGroups,
+  categoryIdOf,
+  CategorySelect,
+  isCategoryChoice,
+  UNASSIGNED,
+} from "./CategorySelect";
 import { PaidFromLine } from "./PaidFromSelect";
 import { removeWithUndo } from "./removeWithUndo";
 import { useFocusFirstProblem } from "@/hooks/useFocusFirstProblem";
@@ -215,7 +221,7 @@ function readTransactionForm(formData: FormData): ReadForm {
       type: String(formData.get("type") ?? ""),
       amountCents,
       accountId: String(formData.get("accountId") ?? ""),
-      categoryId: categoryId === UNASSIGNED ? null : categoryId,
+      categoryId: categoryIdOf(categoryId),
       description,
       notes: String(formData.get("notes") ?? ""),
       payingAccountId: typeof payingAccountId === "string" ? payingAccountId : undefined,
@@ -282,7 +288,7 @@ function TransactionForm({
   const offerOutOfPocket =
     !transaction && type === "expense" && account !== undefined && canBeOutOfPocket(account);
   if (statusChoice === OUT_OF_POCKET && !offerOutOfPocket) setStatusChoice("pending");
-  const choices = categoryChoices(categories, account, transaction?.categoryId ?? null);
+  const choices = categoryChoiceGroups(categories, account, transaction?.categoryId ?? null);
   const isChoice = (id: string | null) => isCategoryChoice(choices, id);
   // A new transaction lands in Unassigned unless the member names a category.
   const [categoryId, setCategoryId] = useState(() => {

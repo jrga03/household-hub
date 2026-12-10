@@ -17,7 +17,8 @@ import { todayLocalDate } from "@/lib/utils/dates";
 import type { Actor } from "./accounts";
 import { appenderFor } from "./append";
 import { changeEach } from "./bulk";
-import { refuseRetired, requireAccount, requireCategoryFor } from "./records";
+import { categoryProblem } from "@/lib/categories/choices";
+import { refuse, refuseRetired, requireAccount, requireCategory } from "./records";
 
 export interface CorrectionInput {
   accountId: string;
@@ -36,7 +37,9 @@ function checkDate(date: string): void {
 }
 
 async function checkEnvelope(envelope: CorrectionEnvelope, account: AccountRow): Promise<void> {
-  if (envelope.kind === "category") refuseRetired(await requireCategoryFor(envelope.id, account));
+  if (envelope.kind === "category") {
+    refuse(categoryProblem(await requireCategory(envelope.id), account, null));
+  }
 }
 
 /** Where a card's difference moves its Card Payment: its Paying Account, which must be in use. */

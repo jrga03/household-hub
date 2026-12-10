@@ -1,5 +1,5 @@
 import { getAccount } from "@/lib/accounts/projection";
-import { canHoldMoneyIn } from "@/lib/categories/projection";
+import { categoryProblem } from "@/lib/categories/choices";
 import { db } from "@/lib/dexie/db";
 import { reportError } from "@/lib/sentry";
 import { listDrafts } from "./drafts";
@@ -44,7 +44,7 @@ export async function suggestDrafts(
         listDrafts(importId),
         db.transactions.toArray(),
         db.categories
-          .filter((category) => !category.retired && canHoldMoneyIn(category, account))
+          .filter((category) => categoryProblem(category, account, null) === null)
           .toArray(),
       ]);
       await applySuggestions(await suggester(drafts, { transactions, categories }));

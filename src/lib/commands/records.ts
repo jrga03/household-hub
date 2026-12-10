@@ -2,11 +2,16 @@ import { sameOwnership, VISIBILITY_LABELS, type Ownership } from "@/lib/events/o
 import { isCreditCard } from "@/lib/accounts/events";
 import { payingAccountChoices } from "@/lib/accounts/paying-account";
 import { getAccount, type AccountRow } from "@/lib/accounts/projection";
-import { canHoldMoneyIn, getCategory, type CategoryRow } from "@/lib/categories/projection";
+import { getCategory, type CategoryRow } from "@/lib/categories/projection";
+import { moveProblem, retiredProblem } from "@/lib/choices";
 
-export function refuseRetired(record: { name: string; retired: boolean }): void {
-  if (record.retired) throw new Error(`${record.name} is retired. Choose one in use.`);
+/** Throws the problem a choices predicate found, if any. */
+export function refuse(problem: string | null): void {
+  if (problem !== null) throw new Error(problem);
 }
+
+export const refuseRetired = (record: { name: string; retired: boolean }) =>
+  refuse(retiredProblem(record));
 
 const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -30,30 +35,8 @@ export async function requireCategory(categoryId: string): Promise<CategoryRow> 
   return category;
 }
 
-/** The category, once it's on this device and holds money in the account's visibility. */
-export async function requireCategoryFor(
-  categoryId: string,
-  account: AccountRow
-): Promise<CategoryRow> {
-  const category = await requireCategory(categoryId);
-  if (!canHoldMoneyIn(category, account)) {
-    throw new Error(
-      `Choose a ${VISIBILITY_LABELS[account.visibility]} category for ${account.name}.`
-    );
-  }
-  return category;
-}
-
-/** A record moves only to an account in use of its own visibility (ADR 0002). */
-export function checkMove(account: AccountRow, record: Ownership): void {
-  if (!sameOwnership(account, record)) {
-    const visibility = VISIBILITY_LABELS[record.visibility];
-    throw new Error(
-      `Choose a ${visibility} account. To move it to a ${VISIBILITY_LABELS[account.visibility]} one, remove it and add it there.`
-    );
-  }
-  refuseRetired(account);
-}
+export const checkMove = (account: AccountRow, record: Ownership) =>
+  refuse(moveProblem(account, record));
 
 /** The card, once it's on this device and seen by the same people as the account. */
 export async function requireCardFor(cardId: string, account: AccountRow): Promise<AccountRow> {

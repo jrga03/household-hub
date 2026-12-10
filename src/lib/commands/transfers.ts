@@ -27,8 +27,10 @@ import {
   refuseRetired,
   requireAccount,
   requireCardFor,
-  requireCategoryFor,
+  refuse,
+  requireCategory,
 } from "./records";
+import { categoryProblem } from "@/lib/categories/choices";
 
 export interface TransferInput {
   date: string;
@@ -94,7 +96,7 @@ async function checkEnvelopes(details: TransferDetails, from: AccountRow, to: Ac
 async function requireEnvelopeIn(envelope: Envelope, account: AccountRow) {
   if (envelope.kind === "unassigned") return null;
   if (envelope.kind === "category") {
-    refuseRetired(await requireCategoryFor(envelope.id, account));
+    refuse(categoryProblem(await requireCategory(envelope.id), account, null));
     return null;
   }
   const card = await requireCardFor(envelope.id, account);

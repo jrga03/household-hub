@@ -27,8 +27,10 @@ import {
   checkPayingAccount,
   refuseRetired,
   requireAccount,
-  requireCategoryFor,
+  refuse,
+  requireCategory,
 } from "./records";
+import { categoryProblem } from "@/lib/categories/choices";
 
 export interface NewTransactionInput extends PaidFromInput {
   /**
@@ -96,7 +98,7 @@ function requireDescription(details: TransactionDetails): void {
 
 async function checkCategory(categoryId: string | null, account: AccountRow): Promise<void> {
   if (categoryId === null) return;
-  refuseRetired(await requireCategoryFor(categoryId, account));
+  refuse(categoryProblem(await requireCategory(categoryId), account, null));
 }
 
 /** Works offline; the transaction is seen by the same people as its account. */
