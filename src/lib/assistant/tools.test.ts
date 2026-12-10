@@ -613,14 +613,20 @@ describe("add_transaction", () => {
       out_of_pocket: true,
     };
 
-    it("proposes an out-of-pocket expense on a Household account", async () => {
+    it("proposes an out-of-pocket expense on a Household cash account", async () => {
+      const cash = await createAccount(MEMBER, {
+        name: "Household cash",
+        type: "cash",
+        startingBalanceCents: parsePHP("0"),
+      });
+
       const { result, proposal } = await run("add_transaction", {
         ...expense,
-        account_id: gcashId,
+        account_id: cash.id,
         category_id: groceriesId,
       });
 
-      expect(proposal).toMatchObject({ accountId: gcashId, outOfPocket: true });
+      expect(proposal).toMatchObject({ accountId: cash.id, outOfPocket: true });
       expect(result.proposed).toMatchObject({ outOfPocket: true });
     });
 

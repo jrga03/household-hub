@@ -43,29 +43,30 @@ function readAmount(args: ToolArguments) {
   return parsed.value;
 }
 
-async function readAccount(args: ToolArguments, userId: string): Promise<AccountRow> {
-  const accountId = optionalString(args, "account_id");
-  if (accountId !== undefined) return requireUsableAccount(userId, accountId);
-  const defaultAccount = onlyAccount(await listUsableAccounts(userId));
-  if (defaultAccount) return defaultAccount;
-  throw new ToolError("No account given. Ask the member which account.");
-}
-
-/** Only a Household account that isn't a card pays the member back (ADR 0012); never a guess (ADR 0010). */
-async function readOutOfPocketAccount(args: ToolArguments, userId: string): Promise<AccountRow> {
+/** An out-of-pocket expense needs an account that can pay the member back (ADR 0012); never a guess (ADR 0010). */
+async function readAccount(
+  args: ToolArguments,
+  userId: string,
+  outOfPocket: boolean
+): Promise<AccountRow> {
   const accountId = optionalString(args, "account_id");
   if (accountId !== undefined) {
     const account = await requireUsableAccount(userId, accountId);
-    if (!canBeOutOfPocket(account)) {
+    if (outOfPocket && !canBeOutOfPocket(account)) {
       throw new ToolError(
         `${account.name} can't pay the member back. Choose a Household account that isn't a credit card.`
       );
     }
     return account;
   }
-  const defaultAccount = onlyAccount((await listUsableAccounts(userId)).filter(canBeOutOfPocket));
+  const usable = await listUsableAccounts(userId);
+  const defaultAccount = onlyAccount(outOfPocket ? usable.filter(canBeOutOfPocket) : usable);
   if (defaultAccount) return defaultAccount;
-  throw new ToolError("No account given. Ask the member which Household account pays them back.");
+  throw new ToolError(
+    outOfPocket
+      ? "No account given. Ask the member which Household account pays them back."
+      : "No account given. Ask the member which account."
+  );
 }
 
 async function readCategory(
@@ -99,9 +100,7 @@ export async function proposeTransaction(args: ToolArguments, { userId, now }: A
     throw new ToolError("Only an expense can be out-of-pocket.");
   }
   const amountCents = readAmount(args);
-  const account = outOfPocket
-    ? await readOutOfPocketAccount(args, userId)
-    : await readAccount(args, userId);
+  const account = await readAccount(args, userId, outOfPocket);
   const category = await readCategory(args, userId, account, type);
   const { details, problem } = checkTransactionDetails({
     date: optionalString(args, "date") ?? localDate(now),
