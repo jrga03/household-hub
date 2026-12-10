@@ -19,7 +19,7 @@ import {
 } from "@/components/transactions/CategorySelect";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCategoryList } from "@/hooks/useCategories";
-import { canBeOutOfPocket } from "@/lib/accounts/events";
+import { outOfPocketProblem } from "@/lib/transactions/choices";
 import type { AccountRow } from "@/lib/accounts/projection";
 import {
   DISMISSED,
@@ -53,7 +53,11 @@ export function ProposalCard({
     <ProposalForm
       item={item}
       actor={actor}
-      accounts={item.proposal.outOfPocket ? usable.filter(canBeOutOfPocket) : usable}
+      accounts={
+        item.proposal.outOfPocket
+          ? usable.filter((account) => outOfPocketProblem(account) === null)
+          : usable
+      }
       categories={categories}
       onDecide={onDecide}
     />

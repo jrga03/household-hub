@@ -16,7 +16,8 @@ import { MoveMoneyForm } from "@/components/moves/MoveMoneyDialog";
 import { useAccounts, useRetiredAccounts } from "@/hooks/useAccounts";
 import { useCategoryList } from "@/hooks/useCategories";
 import { useMemberNames } from "@/hooks/useMemberNames";
-import { canBeOutOfPocket, isCreditCard } from "@/lib/accounts/events";
+import { isCreditCard } from "@/lib/accounts/events";
+import { outOfPocketProblem, transactionAccountChoices } from "@/lib/transactions/choices";
 import type { AccountRow } from "@/lib/accounts/projection";
 import type { CategoryList } from "@/lib/categories/projection";
 import type { Actor } from "@/lib/commands/accounts";
@@ -27,7 +28,6 @@ import {
   type PaidFromInput,
 } from "@/lib/commands/transactions";
 import { formatPHPInput, type Cents } from "@/lib/currency";
-import { sameOwnership } from "@/lib/events/ownership";
 import {
   DESCRIPTION_MAX_LENGTH,
   isTransactionStatus,
@@ -115,18 +115,7 @@ export function TransactionEditor({
   const categories = useCategoryList();
   if (!accounts || !retiredAccounts || !categories) return null;
 
-  // A transaction moves only within its visibility; its own account stays a choice even when retired.
-  // An out-of-pocket expense moves only to an account that can pay it back (ADR 0012).
-  const accountChoices = transaction
-    ? [
-        ...accounts.filter(
-          (account) =>
-            sameOwnership(account, transaction) &&
-            (transaction.paidByUserId === null || canBeOutOfPocket(account))
-        ),
-        ...retiredAccounts.filter((account) => account.id === transaction.accountId),
-      ]
-    : accounts;
+  const accountChoices = transactionAccountChoices([...accounts, ...retiredAccounts], transaction);
 
   if (accountChoices.length === 0) {
     return <p className="text-body text-muted-foreground">Add an account on Accounts first.</p>;
@@ -286,7 +275,10 @@ function TransactionForm({
         ? transaction.payingAccountId
         : card.payingAccountId;
   const offerOutOfPocket =
-    !transaction && type === "expense" && account !== undefined && canBeOutOfPocket(account);
+    !transaction &&
+    type === "expense" &&
+    account !== undefined &&
+    outOfPocketProblem(account) === null;
   if (statusChoice === OUT_OF_POCKET && !offerOutOfPocket) setStatusChoice("pending");
   const choices = categoryChoiceGroups(categories, account, transaction?.categoryId ?? null);
   const isChoice = (id: string | null) => isCategoryChoice(choices, id);
