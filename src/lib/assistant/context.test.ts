@@ -66,6 +66,7 @@ describe("buildSessionContext", () => {
     expect(context).toContain("No type means expense.");
     expect(context).toContain("No category: ask the member");
     expect(context).toContain("A Personal category goes only with a Personal account");
+    expect(context).toContain("set out_of_pocket true");
   });
 
   it("uses the only account when the line names none", async () => {

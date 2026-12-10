@@ -4,6 +4,7 @@
  * (ADR 0010).
  */
 
+import { canBeOutOfPocket } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
 import { canHoldMoneyIn, type CategoryRow } from "@/lib/categories/projection";
 import type { TransactionInput } from "@/lib/commands/transactions";
@@ -16,6 +17,7 @@ import {
   type TransactionType,
 } from "@/lib/transactions/events";
 import {
+  optionalBoolean,
   optionalString,
   requireUsableAccount,
   requireUsableCategory,
@@ -24,7 +26,8 @@ import {
 } from "./arguments";
 import { listUsableAccounts, onlyAccount, type AssistantSession } from "./session";
 
-export type TransactionProposal = Required<TransactionInput>;
+/** Saved chats hold Proposals from before out-of-pocket; a missing flag means not out-of-pocket. */
+export type TransactionProposal = Required<TransactionInput> & { outOfPocket?: boolean };
 
 // Stricter than parsePHP (no spaces, no bare trailing point): nobody sees the model's string before the card does.
 const DECIMAL_PHP = /^₱?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
@@ -40,12 +43,30 @@ function readAmount(args: ToolArguments) {
   return parsed.value;
 }
 
-async function readAccount(args: ToolArguments, userId: string): Promise<AccountRow> {
+/** An out-of-pocket expense needs an account that can pay the member back (ADR 0012); never a guess (ADR 0010). */
+async function readAccount(
+  args: ToolArguments,
+  userId: string,
+  outOfPocket: boolean
+): Promise<AccountRow> {
   const accountId = optionalString(args, "account_id");
-  if (accountId !== undefined) return requireUsableAccount(userId, accountId);
-  const defaultAccount = onlyAccount(await listUsableAccounts(userId));
+  if (accountId !== undefined) {
+    const account = await requireUsableAccount(userId, accountId);
+    if (outOfPocket && !canBeOutOfPocket(account)) {
+      throw new ToolError(
+        `${account.name} can't pay the member back. Choose a Household account that isn't a credit card.`
+      );
+    }
+    return account;
+  }
+  const usable = await listUsableAccounts(userId);
+  const defaultAccount = onlyAccount(outOfPocket ? usable.filter(canBeOutOfPocket) : usable);
   if (defaultAccount) return defaultAccount;
-  throw new ToolError("No account given. Ask the member which account.");
+  throw new ToolError(
+    outOfPocket
+      ? "No account given. Ask the member which Household account pays them back."
+      : "No account given. Ask the member which account."
+  );
 }
 
 async function readCategory(
@@ -74,8 +95,12 @@ async function readCategory(
 export async function proposeTransaction(args: ToolArguments, { userId, now }: AssistantSession) {
   const type = optionalString(args, "type") ?? "expense";
   if (!isTransactionType(type)) throw new ToolError("type must be expense or income.");
+  const outOfPocket = optionalBoolean(args, "out_of_pocket");
+  if (outOfPocket && type !== "expense") {
+    throw new ToolError("Only an expense can be out-of-pocket.");
+  }
   const amountCents = readAmount(args);
-  const account = await readAccount(args, userId);
+  const account = await readAccount(args, userId, outOfPocket);
   const category = await readCategory(args, userId, account, type);
   const { details, problem } = checkTransactionDetails({
     date: optionalString(args, "date") ?? localDate(now),
@@ -99,6 +124,7 @@ export async function proposeTransaction(args: ToolArguments, { userId, now }: A
     categoryId: details.categoryId,
     description: details.description,
     notes: details.notes,
+    ...(outOfPocket && { outOfPocket }),
   };
   return {
     proposal,
@@ -110,6 +136,7 @@ export async function proposeTransaction(args: ToolArguments, { userId, now }: A
       category: category?.name ?? "Unassigned",
       description: proposal.description,
       notes: proposal.notes,
+      ...(outOfPocket && { outOfPocket }),
     },
   };
 }

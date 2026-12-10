@@ -20,6 +20,13 @@ export function optionalString(args: ToolArguments, key: string): string | undef
   return value;
 }
 
+export function optionalBoolean(args: ToolArguments, key: string): boolean {
+  const value = args[key];
+  if (value === undefined || value === null) return false;
+  if (typeof value !== "boolean") throw new ToolError(`${key} must be true or false.`);
+  return value;
+}
+
 export function optionalDate(args: ToolArguments, key: string): string | undefined {
   const value = optionalString(args, key);
   if (value !== undefined && !isLocalDate(value)) {

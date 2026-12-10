@@ -49,6 +49,7 @@ export const recordedDecision = (
       account: names.account,
       category: names.category,
       description: recorded.description,
+      ...(recorded.outOfPocket && { outOfPocket: true }),
     },
   }),
 });

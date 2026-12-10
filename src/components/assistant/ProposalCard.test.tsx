@@ -152,6 +152,47 @@ describe("ProposalCard", () => {
     expect(await listTransactions()).toMatchObject([{ id: TRANSACTION_ID }]);
   });
 
+  describe("out-of-pocket", () => {
+    const outOfPocketOn = (accountId: string, categoryId: string): ProposalItem => {
+      const item = proposalOn(accountId, categoryId);
+      return { ...item, proposal: { ...item.proposal, outOfPocket: true } };
+    };
+
+    it("says the member paid it, and offers only accounts that can pay them back", async () => {
+      const { gcash, dining } = await setUp();
+      render(
+        <ProposalCard item={outOfPocketOn(gcash.id, dining.id)} actor={MEMBER} onDecide={vi.fn()} />
+      );
+
+      const card = await screen.findByRole("form", { name: "Confirm transaction" });
+      expect(card).toHaveTextContent("Out-of-pocket, paid by you");
+      fireEvent.click(await within(card).findByLabelText("Account"));
+      expect(await screen.findByRole("option", { name: "BPI" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "My wallet" })).not.toBeInTheDocument();
+    });
+
+    it("records a pending expense paid by the confirming member", async () => {
+      const { gcash, dining } = await setUp();
+      const onDecide = vi.fn();
+      render(
+        <ProposalCard
+          item={outOfPocketOn(gcash.id, dining.id)}
+          actor={MEMBER}
+          onDecide={onDecide}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+      await waitFor(() => expect(onDecide).toHaveBeenCalled());
+      expect(await listTransactions()).toMatchObject([
+        { status: "pending", paidByUserId: MEMBER.userId },
+      ]);
+      const [, decision] = onDecide.mock.calls[0] as [string, { content: string }];
+      expect(JSON.parse(decision.content)).toMatchObject({ recorded: { outOfPocket: true } });
+    });
+  });
+
   it("records a chat saved before cards had an id once, across a reload", async () => {
     const { gcash, dining } = await setUp();
     const { transactionId: _none, ...legacy } = proposalOn(gcash.id, dining.id);
@@ -179,7 +220,7 @@ describe("ProposalCard", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
 
     await waitFor(() => expect(onDecide).toHaveBeenCalled());
-    expect(await listTransactions()).toHaveLength(1);
+    expect(await listTransactions()).toMatchObject([{ status: "cleared", paidByUserId: null }]);
   });
 
   it("drops a category that can't hold money in the newly chosen account", async () => {

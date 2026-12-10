@@ -1,7 +1,7 @@
 /** What the model is told about each tool, in the OpenAI `tools` shape. Kept short: every request carries them. */
 
 interface Parameter {
-  type: "string" | "integer";
+  type: "string" | "integer" | "boolean";
   description?: string;
   enum?: string[];
 }
@@ -56,6 +56,10 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
       category_id: { type: "string", description: "Required for an expense" },
       date: { type: "string", description: `${DATE}, default today` },
       notes: { type: "string" },
+      out_of_pocket: {
+        type: "boolean",
+        description: "True when the member paid a household expense with their own money",
+      },
     },
     ["amount", "description"]
   ),

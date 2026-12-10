@@ -37,6 +37,7 @@ export async function buildSessionContext({ userId, now }: AssistantSession): Pr
       "- No category: ask the member. Never guess one.",
       `- ${accountRule}`,
       "- A Personal category goes only with a Personal account, a Household one with a Household account.",
+      `- "I paid 500 for groceries with my cash" is a household expense paid with the member's own money: set out_of_pocket true.`,
       "- Use only the ids above.",
     ].join("\n"),
     [
