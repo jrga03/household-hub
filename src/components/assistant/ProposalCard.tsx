@@ -11,14 +11,15 @@ import { Money } from "@/components/app/Money";
 import { SectionHeader } from "@/components/app/SectionHeader";
 import { StatusBadge } from "@/components/app/StatusBadge";
 import {
-  categoryChoices,
+  categoryChoiceGroups,
   CategorySelect,
   isCategoryChoice,
+  categoryIdOf,
   UNASSIGNED,
 } from "@/components/transactions/CategorySelect";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useCategoryList } from "@/hooks/useCategories";
-import { canBeOutOfPocket } from "@/lib/accounts/events";
+import { outOfPocketProblem } from "@/lib/transactions/choices";
 import type { AccountRow } from "@/lib/accounts/projection";
 import {
   DISMISSED,
@@ -52,7 +53,11 @@ export function ProposalCard({
     <ProposalForm
       item={item}
       actor={actor}
-      accounts={item.proposal.outOfPocket ? usable.filter(canBeOutOfPocket) : usable}
+      accounts={
+        item.proposal.outOfPocket
+          ? usable.filter((account) => outOfPocketProblem(account) === null)
+          : usable
+      }
       categories={categories}
       onDecide={onDecide}
     />
@@ -77,7 +82,7 @@ function ProposalForm({
   const shown = decision?.outcome === "recorded" ? decision.recorded : proposal;
   const [accountId, setAccountId] = useState(shown.accountId);
   const account = accounts.find((choice) => choice.id === accountId);
-  const choices = categoryChoices(categories, account, null);
+  const choices = categoryChoiceGroups(categories, account, null);
   const [categoryId, setCategoryId] = useState(shown.categoryId ?? UNASSIGNED);
   // As on the transaction form, a category that can't hold money in the chosen account falls back to Unassigned.
   const shownCategoryId = isCategoryChoice(choices, categoryId) ? categoryId : UNASSIGNED;
@@ -92,7 +97,7 @@ function ProposalForm({
         ...proposal,
         date,
         accountId,
-        categoryId: shownCategoryId === UNASSIGNED ? null : shownCategoryId,
+        categoryId: categoryIdOf(shownCategoryId),
       };
       try {
         // The card's own id, so confirming again after a lost decision records nothing new.

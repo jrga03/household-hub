@@ -1,6 +1,7 @@
 import { Combobox, type ComboboxGroup } from "@/components/app/Combobox";
 import type { AccountRow } from "@/lib/accounts/projection";
-import { canHoldMoneyIn, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
+import { categoryChoices } from "@/lib/categories/choices";
+import type { CategoryList, CategoryRow } from "@/lib/categories/projection";
 
 export const UNASSIGNED = "unassigned";
 
@@ -9,29 +10,27 @@ export interface CategoryChoiceGroup {
   categories: CategoryRow[];
 }
 
-/** Categories in use seen by the account's people, by group, plus a retired one the record already has. */
-export function categoryChoices(
+/** The permitted categories by group, then the retired ones; a group with none is left out. */
+export function groupCategoryChoices(
+  list: CategoryList,
+  permitted: CategoryRow[]
+): CategoryChoiceGroup[] {
+  const offered = new Set(permitted.map((category) => category.id));
+  const offeredOf = (categories: CategoryRow[]) =>
+    categories.filter((category) => offered.has(category.id));
+  return [
+    ...list.groups.map((group) => ({ label: group.name, categories: offeredOf(group.categories) })),
+    { label: "Ungrouped", categories: offeredOf(list.ungrouped) },
+    { label: "Retired", categories: offeredOf(list.retiredCategories) },
+  ].filter((group) => group.categories.length > 0);
+}
+
+/** The categories a record on the account can use, by group; none until there is an account. */
+export const categoryChoiceGroups = (
   list: CategoryList,
   account: AccountRow | undefined,
   currentId: string | null
-): CategoryChoiceGroup[] {
-  if (!account) return [];
-  const fits = (category: CategoryRow) => canHoldMoneyIn(category, account);
-  const groups = [
-    ...list.groups.map((group) => ({
-      label: group.name,
-      categories: group.categories.filter(fits),
-    })),
-    { label: "Ungrouped", categories: list.ungrouped.filter(fits) },
-    {
-      label: "Retired",
-      categories: list.retiredCategories.filter(
-        (category) => category.id === currentId && fits(category)
-      ),
-    },
-  ];
-  return groups.filter((group) => group.categories.length > 0);
-}
+) => groupCategoryChoices(list, account ? categoryChoices(list, account, currentId) : []);
 
 /** The Combobox props for category choices; an empty field is Unassigned. */
 export const categoryComboboxChoices = (choices: CategoryChoiceGroup[]) => ({
@@ -41,6 +40,9 @@ export const categoryComboboxChoices = (choices: CategoryChoiceGroup[]) => ({
     options: group.categories.map((category) => ({ value: category.id, label: category.name })),
   })),
 });
+
+/** A combobox value back to a category id; null for Unassigned. */
+export const categoryIdOf = (value: string): string | null => (value === UNASSIGNED ? null : value);
 
 export const isCategoryChoice = (choices: CategoryChoiceGroup[], id: string | null) =>
   choices.some((group) => group.categories.some((category) => category.id === id));

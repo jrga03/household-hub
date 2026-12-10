@@ -5,11 +5,13 @@ import { undoToast } from "@/components/app/withUndo";
 import { Combobox } from "@/components/app/Combobox";
 import {
   categoryComboboxChoices,
-  UNASSIGNED,
+  categoryIdOf,
+  groupCategoryChoices,
   type CategoryChoiceGroup,
 } from "@/components/transactions/CategorySelect";
 import type { AccountRow } from "@/lib/accounts/projection";
-import { canHoldMoneyIn, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
+import { categoryChoicesForAll } from "@/lib/categories/choices";
+import type { CategoryList } from "@/lib/categories/projection";
 import type { Actor } from "@/lib/commands/accounts";
 import {
   changeTransactionsCategory,
@@ -65,22 +67,18 @@ async function splitByKind(rows: ListRow[], commands: ByKind): Promise<BulkResul
   };
 }
 
-/** Categories in use that every selected transaction's account can hold money in, by group. */
+/** The categories every selected transaction can use, by group. */
 function categoriesFittingAll(
   list: CategoryList,
   selected: TransactionRow[],
   accountsById: Map<string, AccountRow>
 ): CategoryChoiceGroup[] {
-  const accounts = selected.map((transaction) => accountsById.get(transaction.accountId));
-  const fits = (category: CategoryRow) =>
-    accounts.every((account) => account !== undefined && canHoldMoneyIn(category, account));
-  return [
-    ...list.groups.map((group) => ({
-      label: group.name,
-      categories: group.categories.filter(fits),
-    })),
-    { label: "Ungrouped", categories: list.ungrouped.filter(fits) },
-  ].filter((group) => group.categories.length > 0);
+  const records = selected.flatMap((transaction) => {
+    const account = accountsById.get(transaction.accountId);
+    return account ? [{ account, current: transaction.categoryId }] : [];
+  });
+  if (records.length < selected.length) return [];
+  return groupCategoryChoices(list, categoryChoicesForAll(list, records));
 }
 
 function reportFailures(result: BulkResult, rows: ListRow[]) {
@@ -133,7 +131,7 @@ export function SelectionActions({
 
   const changeCategory = (value: string) =>
     runBulk(
-      () => changeTransactionsCategory(actor, transactionIds, value === UNASSIGNED ? null : value),
+      () => changeTransactionsCategory(actor, transactionIds, categoryIdOf(value)),
       (result) =>
         toast.success(
           `Changed the category of ${countOf(result.changed.length, "transaction", "transactions")}`

@@ -380,6 +380,46 @@ describe("TransactionEditor", () => {
     });
   });
 
+  it("moves a card's Card Payment to the account the card is paid from", async () => {
+    const bpi = await createAccount(MEMBER, {
+      name: "BPI",
+      type: "bank",
+      startingBalanceCents: parsePHP("0"),
+    });
+    const gcash = await createAccount(MEMBER, {
+      name: "GCash",
+      type: "e_wallet",
+      startingBalanceCents: parsePHP("0"),
+    });
+    const visa = await createAccount(MEMBER, {
+      name: "Visa",
+      type: "credit_card",
+      startingBalanceCents: parsePHP("0"),
+      payingAccountId: bpi.id,
+    });
+    const onClose = vi.fn();
+    renderEditor(onClose);
+
+    fireEvent.change(await screen.findByLabelText(/Amount/), { target: { value: "500" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Move money" }));
+    fireEvent.click(await screen.findByLabelText("From"));
+    fireEvent.click(await screen.findByRole("option", { name: "GCash" }));
+    expect(screen.getByLabelText("To")).toHaveTextContent("BPI");
+    fireEvent.click(screen.getByLabelText("From category (optional)"));
+    fireEvent.click(await screen.findByRole("option", { name: /Card Payment · Visa/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add transfer" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await listTransfers()).toMatchObject([
+      {
+        fromAccountId: gcash.id,
+        toAccountId: bpi.id,
+        fromEnvelope: { kind: "card_payment", id: visa.id },
+        toEnvelope: { kind: "card_payment", id: visa.id },
+      },
+    ]);
+  });
+
   describe("Out-of-pocket", () => {
     const outOfPocket = () => screen.queryByRole("radio", { name: "Out-of-pocket" });
 

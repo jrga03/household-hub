@@ -13,11 +13,16 @@ import { Notice } from "@/components/app/Notice";
 import { SubmitButton } from "@/components/app/SubmitButton";
 import { AmountField } from "@/components/transactions/EntryFields";
 import { useFocusFirstProblem } from "@/hooks/useFocusFirstProblem";
-import { isCreditCard } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
 import { sameEnvelope, type Envelope } from "@/lib/allocations/events";
 import type { AllocationRow } from "@/lib/allocations/projection";
-import { canHoldMoneyIn, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
+import type { CategoryList } from "@/lib/categories/projection";
+import {
+  allocationAccountChoices,
+  allocationEnvelopeChoices,
+  envelopeRowsOf,
+  type Side,
+} from "@/lib/allocations/choices";
 import type { Actor } from "@/lib/commands/accounts";
 import {
   addAllocation,
@@ -35,75 +40,15 @@ import {
   sumCents,
   type Cents,
 } from "@/lib/currency";
-import { sameOwnership } from "@/lib/events/ownership";
 import { moneyIn, type AccountMoney, type Envelopes } from "@/lib/transactions/money";
 import { errorMessage } from "@/lib/utils";
-import { envelopeFromKey, envelopeKey } from "./envelopes";
+import {
+  envelopeFromKey,
+  envelopeKey,
+  groupEnvelopeChoices,
+  type EnvelopeChoiceGroup,
+} from "./envelopes";
 import { todayLocalDate } from "@/lib/utils/dates";
-
-interface EnvelopeChoice {
-  envelope: Envelope;
-  label: string;
-}
-
-interface EnvelopeChoiceGroup {
-  label: string;
-  choices: EnvelopeChoice[];
-}
-
-type Side = "from" | "to";
-
-/**
- * The account's Card Payments and the categories that fit it, by group. Money
- * goes into the Card Payment of a card in use paid from this account, and
- * comes out of any card's Card Payment still holding money here. It moves out
- * of a retired category but not into one. The allocation's own choice stays.
- */
-function envelopeChoices(
-  side: Side,
-  account: AccountRow,
-  envelopes: Envelopes | null | undefined,
-  categories: CategoryList,
-  cards: AccountRow[],
-  current: Envelope | undefined
-): EnvelopeChoiceGroup[] {
-  const isCurrent = (envelope: Envelope) =>
-    current !== undefined && sameEnvelope(current, envelope);
-  const categoryChoice = (category: CategoryRow): EnvelopeChoice => ({
-    envelope: { kind: "category", id: category.id },
-    label: category.name,
-  });
-  const fits = (category: CategoryRow) => canHoldMoneyIn(category, account);
-  const retiredChoices = categories.retiredCategories
-    .filter(fits)
-    .map(categoryChoice)
-    .filter((choice) => side === "from" || isCurrent(choice.envelope));
-  const takesMoney = (card: AccountRow) => card.payingAccountId === account.id && !card.retired;
-  const cardChoices = cards
-    .filter((card) => sameOwnership(card, account))
-    .map((card) => ({
-      card,
-      envelope: { kind: "card_payment", id: card.id } satisfies Envelope,
-      label: `Card Payment · ${card.name}${card.retired ? " (retired)" : ""}`,
-    }))
-    .filter(
-      ({ card, envelope }) =>
-        takesMoney(card) ||
-        isCurrent(envelope) ||
-        (side === "from" && moneyIn(envelopes, envelope) !== 0)
-    );
-
-  const groups = [
-    { label: "Card Payments", choices: cardChoices },
-    ...categories.groups.map((group) => ({
-      label: group.name,
-      choices: group.categories.filter(fits).map(categoryChoice),
-    })),
-    { label: "Ungrouped", choices: categories.ungrouped.filter(fits).map(categoryChoice) },
-    { label: "Retired", choices: retiredChoices },
-  ];
-  return groups.filter((group) => group.choices.length > 0);
-}
 
 /** Add when `allocation` is left out; edit otherwise. */
 export function AllocationForm({
@@ -133,15 +78,8 @@ export function AllocationForm({
   choices?: ReactNode;
   onClose: () => void;
 }) {
-  const holdsEnvelopes = (account: AccountRow) => !isCreditCard(account);
-  // An allocation moves only within its visibility; its own account stays a choice even when retired.
-  const accountChoices = allocation
-    ? [
-        ...accounts.filter((account) => sameOwnership(account, allocation)),
-        ...retiredAccounts.filter((account) => account.id === allocation.accountId),
-      ].filter(holdsEnvelopes)
-    : accounts.filter(holdsEnvelopes);
-  const cards = [...accounts, ...retiredAccounts].filter(isCreditCard);
+  const allAccounts = [...accounts, ...retiredAccounts];
+  const accountChoices = allocationAccountChoices(allAccounts, allocation);
 
   if (accountChoices.length === 0) {
     return (
@@ -159,7 +97,7 @@ export function AllocationForm({
       allocation={allocation}
       initialAccountId={initialAccountId}
       accounts={accountChoices}
-      cards={cards}
+      allAccounts={allAccounts}
       categories={categories}
       money={money}
       amount={amount}
@@ -197,7 +135,7 @@ function AllocationFields({
   allocation,
   initialAccountId,
   accounts,
-  cards,
+  allAccounts,
   categories,
   money,
   amount,
@@ -209,7 +147,8 @@ function AllocationFields({
   allocation?: AllocationRow;
   initialAccountId?: string;
   accounts: AccountRow[];
-  cards: AccountRow[];
+  /** Every account, retired ones too: cards name Card Payments. */
+  allAccounts: AccountRow[];
   categories: CategoryList;
   money: Map<string, AccountMoney>;
   amount: Cents | undefined;
@@ -229,8 +168,23 @@ function AllocationFields({
   const account = accounts.find((choice) => choice.id === accountId);
   const envelopes = money.get(accountId)?.envelopes;
 
-  const choicesFor = (side: Side) =>
-    account ? envelopeChoices(side, account, envelopes, categories, cards, allocation?.[side]) : [];
+  const rows = envelopeRowsOf(categories, allAccounts);
+  // shortcut: hides a Card Payment that is empty here, paid from elsewhere and not the current one, though the rule permits it; leaving it would only overdraw it.
+  const worthLeaving = (envelope: Envelope) =>
+    envelope.kind !== "card_payment" ||
+    moneyIn(envelopes, envelope) !== 0 ||
+    (allocation !== undefined && sameEnvelope(allocation.from, envelope)) ||
+    allAccounts.some(
+      (card) => card.id === envelope.id && !card.retired && card.payingAccountId === accountId
+    );
+  const choicesFor = (side: Side) => {
+    const permitted = account ? allocationEnvelopeChoices(side, account, rows, allocation) : [];
+    return groupEnvelopeChoices(
+      side === "from" ? permitted.filter(worthLeaving) : permitted,
+      categories,
+      allAccounts
+    );
+  };
   const fromChoices = choicesFor("from");
   const toChoices = choicesFor("to");
   // A category or card of another visibility can't follow the account change.

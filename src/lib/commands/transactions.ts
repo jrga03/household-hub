@@ -1,6 +1,6 @@
 import { appendTogether } from "@/lib/events/log";
 import { requestSync } from "@/lib/sync/triggers";
-import { canBeOutOfPocket, isCreditCard } from "@/lib/accounts/events";
+import { isCreditCard } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
 import type { Cents } from "@/lib/currency";
 import {
@@ -18,17 +18,13 @@ import {
   type TransactionStatus,
 } from "@/lib/transactions/events";
 import { normalizeStatementText } from "@/lib/import/statement";
+import { outOfPocketProblem, transactionAccountProblem } from "@/lib/transactions/choices";
 import { getTransaction, type TransactionRow } from "@/lib/transactions/projection";
 import type { Actor } from "./accounts";
 import { appenderFor } from "./append";
 import { changeEach } from "./bulk";
-import {
-  checkMove,
-  checkPayingAccount,
-  refuseRetired,
-  requireAccount,
-  requireCategoryFor,
-} from "./records";
+import { checkPayingAccount, requireAccount, refuse, requireCategory } from "./records";
+import { categoryProblem } from "@/lib/categories/choices";
 
 export interface NewTransactionInput extends PaidFromInput {
   /**
@@ -94,9 +90,13 @@ function requireDescription(details: TransactionDetails): void {
   if (details.description === "") throw new Error("Add a description.");
 }
 
-async function checkCategory(categoryId: string | null, account: AccountRow): Promise<void> {
+async function checkCategory(
+  categoryId: string | null,
+  account: AccountRow,
+  current: string | null
+): Promise<void> {
   if (categoryId === null) return;
-  refuseRetired(await requireCategoryFor(categoryId, account));
+  refuse(categoryProblem(await requireCategory(categoryId), account, current));
 }
 
 /** Works offline; the transaction is seen by the same people as its account. */
@@ -122,9 +122,9 @@ async function appendCreated(actor: Actor, id: string, input: NewTransactionInpu
   const status = paidByUserId ? "pending" : (input.status ?? "cleared");
   if (!isTransactionStatus(status)) throw new Error("Choose Cleared or Pending.");
   const account = await requireAccount(details.accountId);
-  refuseRetired(account);
+  refuse(transactionAccountProblem(account));
   if (paidByUserId) checkOutOfPocket(actor, paidByUserId, details, account);
-  await checkCategory(details.categoryId, account);
+  await checkCategory(details.categoryId, account, null);
 
   await appendTransactionEvent(actor, { ...account, id }, TRANSACTION_CREATED, {
     ...details,
@@ -151,17 +151,11 @@ function checkOutOfPocket(
     throw new Error("You can only record your own out-of-pocket expense.");
   }
   checkOutOfPocketType(details);
-  checkOutOfPocketAccount(account);
+  refuse(outOfPocketProblem(account));
 }
 
 function checkOutOfPocketType(details: TransactionDetails): void {
   if (details.type !== "expense") throw new Error("Only an expense can be out-of-pocket.");
-}
-
-function checkOutOfPocketAccount(account: AccountRow): void {
-  if (!canBeOutOfPocket(account)) {
-    throw new Error("Choose a Household account that isn't a credit card.");
-  }
 }
 
 async function requireTransaction(transactionId: string): Promise<TransactionRow> {
@@ -204,16 +198,13 @@ async function appendEdit(
   if (outOfPocket) checkOutOfPocketType(details);
   if (accountChanged || choosesPaying || details.categoryId !== transaction.categoryId) {
     const account = await requireAccount(details.accountId);
-    if (accountChanged) {
-      if (outOfPocket) checkOutOfPocketAccount(account);
-      checkMove(account, transaction);
-    }
+    refuse(transactionAccountProblem(account, transaction));
     if (accountChanged || choosesPaying) {
       // A different card resets it to that card's usual account.
       const usual = accountChanged ? payingAccountOf(account) : transaction.payingAccountId;
       details.payingAccountId = await payingAccountFor(account, chosenPayingId, usual);
     }
-    await checkCategory(details.categoryId, account);
+    await checkCategory(details.categoryId, account, transaction.categoryId);
   }
   if (sameDetails(details, transaction)) return false;
   await appendTransactionEvent(actor, transaction, TRANSACTION_EDITED, { ...details });

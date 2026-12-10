@@ -14,8 +14,9 @@ import {
   type EntryProblems,
 } from "@/components/transactions/EntryFields";
 import {
-  categoryChoices,
+  categoryChoiceGroups,
   CategorySelect,
+  categoryIdOf,
   UNASSIGNED,
 } from "@/components/transactions/CategorySelect";
 import { useCategoryList } from "@/hooks/useCategories";
@@ -38,8 +39,10 @@ import { isLocalDate } from "@/lib/transactions/events";
 import { todayLocalDate } from "@/lib/utils/dates";
 import { useFocusFirstProblem } from "@/hooks/useFocusFirstProblem";
 
-const envelopeOf = (value: string): CorrectionEnvelope =>
-  value === UNASSIGNED ? { kind: "unassigned" } : { kind: "category", id: value };
+function envelopeOf(value: string): CorrectionEnvelope {
+  const id = categoryIdOf(value);
+  return id === null ? { kind: "unassigned" } : { kind: "category", id };
+}
 
 /**
  * Records the difference between the account's cleared balance and the one
@@ -119,7 +122,7 @@ function CorrectBalanceForm({
   useFocusNewEntry(amountRef, categories !== undefined);
 
   if (!categories) return null;
-  const choices = categoryChoices(categories, account, null);
+  const choices = categoryChoiceGroups(categories, account, null);
   const envelopeName =
     categoryValue === UNASSIGNED
       ? "Unassigned"

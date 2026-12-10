@@ -10,17 +10,16 @@ import { FormFooter, FULL_ROW } from "@/components/app/FormSheet";
 import { Input } from "@/components/app/Input";
 import { SubmitButton } from "@/components/app/SubmitButton";
 import { Textarea } from "@/components/app/Textarea";
-import { categoryNames, envelopeFromKey, envelopeKey } from "@/components/allocations/envelopes";
-import { isCreditCard } from "@/lib/accounts/events";
-import { accountNamesOf, type AccountRow } from "@/lib/accounts/projection";
-import { envelopeLabel } from "@/lib/allocations/envelope";
 import {
-  cardPaymentEnvelope,
-  sameEnvelope,
-  UNASSIGNED_ENVELOPE,
-  type Envelope,
-} from "@/lib/allocations/events";
-import { canHoldMoneyIn, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
+  envelopeFromKey,
+  envelopeKey,
+  groupEnvelopeChoices,
+} from "@/components/allocations/envelopes";
+import { isCreditCard } from "@/lib/accounts/events";
+import type { AccountRow } from "@/lib/accounts/projection";
+import { envelopeRowsOf, type Side } from "@/lib/allocations/choices";
+import { sameEnvelope, UNASSIGNED_ENVELOPE, type Envelope } from "@/lib/allocations/events";
+import type { CategoryList } from "@/lib/categories/projection";
 import type { Actor } from "@/lib/commands/accounts";
 import {
   addTransfer,
@@ -31,7 +30,7 @@ import {
   type TransferInput,
 } from "@/lib/commands/transfers";
 import type { Cents } from "@/lib/currency";
-import { sameOwnership, VISIBILITY_LABELS } from "@/lib/events/ownership";
+import { VISIBILITY_LABELS } from "@/lib/events/ownership";
 import {
   DESCRIPTION_MAX_LENGTH,
   isTransactionStatus,
@@ -39,6 +38,11 @@ import {
   type TransactionStatus,
 } from "@/lib/transactions/events";
 import { transferLabel } from "@/lib/transfers/events";
+import {
+  transferEnvelopeChoices,
+  transferFromChoices,
+  transferToChoices,
+} from "@/lib/transfers/choices";
 import type { TransferRow } from "@/lib/transfers/projection";
 import { errorMessage } from "@/lib/utils";
 import { todayLocalDate } from "@/lib/utils/dates";
@@ -78,54 +82,23 @@ export async function removeTransferWithUndo(
   });
 }
 
-/**
- * Unassigned (the empty choice) and the categories in use the account's people hold
- * money in, plus the envelope the transfer already has (a retired category or a Card
- * Payment). When paying a card, only its own Card Payment.
- */
+/** The permitted envelopes as Combobox props; Unassigned, when permitted, is the empty choice. */
 function envelopeChoices(
+  permitted: Envelope[],
   list: CategoryList,
-  account: AccountRow | undefined,
-  paidCard: AccountRow | undefined,
-  current: Envelope | undefined,
-  accountNames: Map<string, string>
+  accounts: AccountRow[]
 ): { empty?: ComboboxOption; groups: ComboboxGroup[] } {
-  if (paidCard) {
-    const cardPayment = cardPaymentEnvelope(paidCard.id);
-    const label = envelopeLabel(cardPayment, new Map(), accountNames);
-    return {
-      groups: [{ label: "Card Payment", options: [{ value: envelopeKey(cardPayment), label }] }],
-    };
-  }
-  const empty = { value: envelopeKey(UNASSIGNED_ENVELOPE), label: "Unassigned" };
-  const fits = (category: CategoryRow) =>
-    account !== undefined && canHoldMoneyIn(category, account);
-  const toOption = (category: CategoryRow) => ({
-    value: envelopeKey({ kind: "category", id: category.id }),
-    label: category.name,
-  });
-  const groups = [
-    ...list.groups.map((group) => ({
-      label: group.name,
-      options: group.categories.filter(fits).map(toOption),
+  const groups = groupEnvelopeChoices(permitted, list, accounts).map((group) => ({
+    label: group.label,
+    options: group.choices.map((choice) => ({
+      value: envelopeKey(choice.envelope),
+      label: choice.label,
     })),
-    { label: "Ungrouped", options: list.ungrouped.filter(fits).map(toOption) },
-  ];
-  const offered = new Set(
-    [empty, ...groups.flatMap((group) => group.options)].map((option) => option.value)
-  );
-  if (current && !offered.has(envelopeKey(current))) {
-    groups.push({
-      label: "Current",
-      options: [
-        {
-          value: envelopeKey(current),
-          label: envelopeLabel(current, categoryNames(list), accountNames),
-        },
-      ],
-    });
-  }
-  return { empty, groups: groups.filter((group) => group.options.length > 0) };
+  }));
+  const empty = permitted.some((envelope) => sameEnvelope(envelope, UNASSIGNED_ENVELOPE))
+    ? { value: envelopeKey(UNASSIGNED_ENVELOPE), label: "Unassigned" }
+    : undefined;
+  return { empty, groups };
 }
 
 type EnvelopeChoices = ReturnType<typeof envelopeChoices>;
@@ -212,19 +185,7 @@ export function TransferForm({
   const amountRef = useRef<HTMLInputElement>(null);
   useFocusNewEntry(amountRef, !transfer);
   const allAccounts = [...accounts, ...retiredAccounts];
-  const accountNames = accountNamesOf(allAccounts);
-  // An existing transfer keeps its own accounts as choices, even a retired one or a card.
-  const isOwn = (account: AccountRow) =>
-    account.id === transfer?.fromAccountId || account.id === transfer?.toAccountId;
-  const inUse = accounts.filter(
-    (account) => !isCreditCard(account) && (!transfer || sameOwnership(account, transfer))
-  );
-  const fromChoices = [
-    ...inUse,
-    ...allAccounts.filter(
-      (account) => account.id === transfer?.fromAccountId && !inUse.includes(account)
-    ),
-  ];
+  const fromChoices = transferFromChoices(allAccounts, transfer);
 
   const [fromId, setFromId] = useState(
     transfer?.fromAccountId ??
@@ -233,13 +194,7 @@ export function TransferForm({
       ""
   );
   const from = allAccounts.find((account) => account.id === fromId);
-  const toChoices = allAccounts.filter(
-    (account) =>
-      account.id !== fromId &&
-      from !== undefined &&
-      sameOwnership(account, from) &&
-      (isOwn(account) || (!account.retired && !isCreditCard(account)))
-  );
+  const toChoices = from ? transferToChoices(allAccounts, from, transfer) : [];
   const [toId, setToId] = useState(transfer?.toAccountId ?? toChoices[0]?.id ?? "");
   // A new From starts To over, so an earlier choice doesn't come back unseen.
   const chooseFrom = (id: string) => {
@@ -253,22 +208,25 @@ export function TransferForm({
   const to = allAccounts.find((account) => account.id === shownToId);
 
   const paidCard = to && isCreditCard(to) ? to : undefined;
-  const envelopes = envelopeChoices(
-    categories,
-    from,
-    paidCard,
-    transfer?.fromEnvelope,
-    accountNames
-  );
+  const rows = envelopeRowsOf(categories, allAccounts);
+  // With no destination yet, the source stands in for it.
+  const ends = from && { from, to: to ?? from, fromEnvelope: UNASSIGNED_ENVELOPE };
+  const choicesFor = (side: Side, fromEnvelope: Envelope) =>
+    envelopeChoices(
+      ends ? transferEnvelopeChoices(side, { ...ends, fromEnvelope }, rows, transfer) : [],
+      categories,
+      allAccounts
+    );
+  const envelopes = choicesFor("from", UNASSIGNED_ENVELOPE);
   const [envelope, setEnvelope] = useState(
     transfer ? envelopeKey(transfer.fromEnvelope) : envelopeKey(UNASSIGNED_ENVELOPE)
   );
   const shownEnvelope = shownChoice(envelopes, envelope);
+  const leaving = envelopeFromKey(shownEnvelope) ?? UNASSIGNED_ENVELOPE;
 
   // Into a card, or out of a Card Payment, the money arrives in the Card Payment it left.
-  const arrivesAsLeft =
-    paidCard !== undefined || envelopeFromKey(shownEnvelope)?.kind === "card_payment";
-  const arrivals = envelopeChoices(categories, to, paidCard, transfer?.toEnvelope, accountNames);
+  const arrivesAsLeft = paidCard !== undefined || leaving.kind === "card_payment";
+  const arrivals = choicesFor("to", leaving);
   // Null while the arrival follows the leaving envelope; the member's choice once made.
   const [arrival, setArrival] = useState(
     transfer && !sameEnvelope(transfer.fromEnvelope, transfer.toEnvelope)
