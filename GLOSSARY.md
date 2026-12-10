@@ -125,7 +125,7 @@ The run of whole months Reports looks at: one month, or the last 3, 6 or 12 mont
 _Avoid_: Range, window, timeframe
 
 **Ledger**:
-A category's month record by record: every transaction, transfer and allocation touching it, in date order, with a running balance from its money at the start of the month to its money at the end, and its budget history beneath.
+A category's month record by record: every transaction, transfer, allocation and balance correction touching it, in date order, with a running balance from its money at the start of the month to its money at the end, and its budget history beneath.
 _Avoid_: Statement, history
 
 **Funding Account**:
