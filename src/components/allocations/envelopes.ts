@@ -1,5 +1,7 @@
-import { UNASSIGNED_ENVELOPE, type Envelope } from "@/lib/allocations/events";
-import { categoriesInUse, type CategoryList } from "@/lib/categories/projection";
+import { isCreditCard } from "@/lib/accounts/events";
+import type { AccountRow } from "@/lib/accounts/projection";
+import { cardPaymentEnvelope, UNASSIGNED_ENVELOPE, type Envelope } from "@/lib/allocations/events";
+import { categoriesInUse, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
 import type { Cents } from "@/lib/currency";
 import { byName } from "@/lib/utils/sort";
 
@@ -38,4 +40,47 @@ export function namedAmountsLargestFirst(
     .filter(([, cents]) => cents !== 0)
     .map(([id, cents]) => ({ id, cents, name: names.get(id) ?? unknown }))
     .sort((a, b) => b.cents - a.cents || byName(a, b));
+}
+
+export interface EnvelopeChoice {
+  envelope: Envelope;
+  label: string;
+}
+
+export interface EnvelopeChoiceGroup {
+  label: string;
+  choices: EnvelopeChoice[];
+}
+
+/** The permitted envelopes by group: Card Payments, each category group, Ungrouped, Retired. Unassigned is left to the field. */
+export function groupEnvelopeChoices(
+  permitted: Envelope[],
+  list: CategoryList,
+  accounts: AccountRow[]
+): EnvelopeChoiceGroup[] {
+  const offered = new Set(permitted.map(envelopeKey));
+  const offeredOf = (choices: EnvelopeChoice[]) =>
+    choices.filter((choice) => offered.has(envelopeKey(choice.envelope)));
+  const categoryChoices = (categories: CategoryRow[]) =>
+    offeredOf(
+      categories.map((category) => ({
+        envelope: { kind: "category", id: category.id },
+        label: category.name,
+      }))
+    );
+  const cardChoices = offeredOf(
+    accounts.filter(isCreditCard).map((card) => ({
+      envelope: cardPaymentEnvelope(card.id),
+      label: `Card Payment · ${card.name}${card.retired ? " (retired)" : ""}`,
+    }))
+  );
+  return [
+    { label: "Card Payments", choices: cardChoices },
+    ...list.groups.map((group) => ({
+      label: group.name,
+      choices: categoryChoices(group.categories),
+    })),
+    { label: "Ungrouped", choices: categoryChoices(list.ungrouped) },
+    { label: "Retired", choices: categoryChoices(list.retiredCategories) },
+  ].filter((group) => group.choices.length > 0);
 }

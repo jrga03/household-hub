@@ -1,9 +1,10 @@
-import { sameOwnership, VISIBILITY_LABELS, type Ownership } from "@/lib/events/ownership";
-import { isCreditCard } from "@/lib/accounts/events";
+import { VISIBILITY_LABELS, type Ownership } from "@/lib/events/ownership";
 import { payingAccountChoices } from "@/lib/accounts/paying-account";
 import { getAccount, type AccountRow } from "@/lib/accounts/projection";
 import { getCategory, type CategoryRow } from "@/lib/categories/projection";
-import { moveProblem, retiredProblem } from "@/lib/choices";
+import type { EnvelopeRows } from "@/lib/allocations/choices";
+import type { Envelope } from "@/lib/allocations/events";
+import { retiredProblem } from "@/lib/choices";
 
 /** Throws the problem a choices predicate found, if any. */
 export function refuse(problem: string | null): void {
@@ -35,26 +36,18 @@ export async function requireCategory(categoryId: string): Promise<CategoryRow> 
   return category;
 }
 
-export const checkMove = (account: AccountRow, record: Ownership) =>
-  refuse(moveProblem(account, record));
-
-/** The card, once it's on this device and seen by the same people as the account. */
-export async function requireCardFor(cardId: string, account: AccountRow): Promise<AccountRow> {
-  const card = await getAccount(cardId);
-  if (!card || !isCreditCard(card)) throw new Error("That card no longer exists.");
-  if (!sameOwnership(card, account)) {
-    throw new Error(`Choose a ${VISIBILITY_LABELS[account.visibility]} card for ${account.name}.`);
-  }
-  return card;
-}
-
-/** Money goes into a Card Payment only where the card's bill is paid from. */
-export async function refusePaidElsewhere(card: AccountRow, account: AccountRow): Promise<void> {
-  if (card.payingAccountId === account.id) return;
-  const paying = card.payingAccountId === null ? undefined : await getAccount(card.payingAccountId);
-  throw new Error(
-    `${card.name} is paid from ${paying?.name ?? "another account"}. Choose a card paid from ${account.name}.`
-  );
+/** The categories and cards the envelopes name, and each card's Paying Account, that are on this device. */
+export async function loadEnvelopeRows(envelopes: Envelope[]): Promise<EnvelopeRows> {
+  const idsOf = (kind: Envelope["kind"]) =>
+    envelopes.flatMap((envelope) =>
+      envelope.kind === kind && envelope.kind !== "unassigned" ? [envelope.id] : []
+    );
+  const present = <T>(rows: (T | undefined)[]) => rows.filter((row) => row !== undefined);
+  const categories = present(await Promise.all(idsOf("category").map(getCategory)));
+  const cards = present(await Promise.all(idsOf("card_payment").map(getAccount)));
+  const payingIds = cards.flatMap((card) => (card.payingAccountId ? [card.payingAccountId] : []));
+  const paying = present(await Promise.all(payingIds.map(getAccount)));
+  return { categories, accounts: [...cards, ...paying] };
 }
 
 /** Checked against this device's accounts; the pickers offer the same choices. */

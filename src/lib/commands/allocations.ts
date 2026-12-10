@@ -1,5 +1,5 @@
 import { requestSync } from "@/lib/sync/triggers";
-import { isCreditCard } from "@/lib/accounts/events";
+import { allocationAccountProblem, allocationEnvelopeProblem } from "@/lib/allocations/choices";
 import type { AccountRow } from "@/lib/accounts/projection";
 import {
   ALLOCATION_CREATED,
@@ -13,22 +13,12 @@ import {
   cardPaymentEnvelope,
   UNASSIGNED_ENVELOPE,
   type AllocationDetails,
-  type Envelope,
 } from "@/lib/allocations/events";
 import { getAllocation, type AllocationRow } from "@/lib/allocations/projection";
 import type { Cents } from "@/lib/currency";
 import type { Actor } from "./accounts";
 import { appenderFor } from "./append";
-import {
-  checkMove,
-  refusePaidElsewhere,
-  refuseRetired,
-  requireAccount,
-  requireCardFor,
-  refuse,
-  requireCategory,
-} from "./records";
-import { categoryProblem } from "@/lib/categories/choices";
+import { loadEnvelopeRows, refuse, requireAccount } from "./records";
 
 export type AllocationInput = AllocationDetails;
 
@@ -40,49 +30,28 @@ function checkedDetails(input: AllocationInput): AllocationDetails {
   return details;
 }
 
-function refuseCard(account: AccountRow): void {
-  if (isCreditCard(account)) {
-    throw new Error("A credit card holds no category money. Move money in its Paying Account.");
-  }
-}
-
-/** The envelope's category or card, once it fits the account; null for Unassigned. */
-async function requireEnvelopeFor(envelope: Envelope, account: AccountRow) {
-  if (envelope.kind === "unassigned") return null;
-  if (envelope.kind === "card_payment") return requireCardFor(envelope.id, account);
-  const category = await requireCategory(envelope.id);
-  // Retired is checked by the caller, only where money goes in.
-  refuse(categoryProblem(category, account, category.id));
-  return category;
-}
-
 /**
- * Money can move out of a retired category or card, or out of a Card Payment
- * left behind when the card's Paying Account changed, but never into one.
- * Moving more than an envelope holds is allowed: two offline devices can't be
- * stopped from both spending it, so a negative envelope is shown instead.
+ * Checks both envelopes as the form's choices do. Moving more than an envelope
+ * holds is allowed: two offline devices can't be stopped from both spending
+ * it, so a negative envelope is shown instead. `kept` is the allocation being
+ * edited while the edit adds nothing to its destination.
  */
 async function checkEnvelopes(
   details: AllocationDetails,
   account: AccountRow,
-  addsToDestination: boolean
+  kept?: AllocationRow
 ): Promise<void> {
-  await requireEnvelopeFor(details.from, account);
-  const destination = await requireEnvelopeFor(details.to, account);
-  if (!destination || !addsToDestination) return;
-  refuseRetired(destination);
-  if (details.to.kind === "card_payment" && "payingAccountId" in destination) {
-    await refusePaidElsewhere(destination, account);
-  }
+  const rows = await loadEnvelopeRows([details.from, details.to]);
+  refuse(allocationEnvelopeProblem("from", details.from, account, rows));
+  refuse(allocationEnvelopeProblem("to", details.to, account, rows, kept));
 }
 
 /** Works offline; the allocation is seen by the same people as its account. */
 export async function addAllocation(actor: Actor, input: AllocationInput): Promise<{ id: string }> {
   const details = checkedDetails(input);
   const account = await requireAccount(details.accountId);
-  refuseRetired(account);
-  refuseCard(account);
-  await checkEnvelopes(details, account, true);
+  refuse(allocationAccountProblem(account));
+  await checkEnvelopes(details, account);
 
   const id = crypto.randomUUID();
   await appendAllocationEvent(actor, { ...account, id }, ALLOCATION_CREATED, { ...details });
@@ -99,7 +68,7 @@ export interface PaymentReservation {
 
 /**
  * Unassigned → the card's Card Payment in an account the card isn't paid
- * from, skipping `refusePaidElsewhere`: a payment from there drains it in the
+ * from, skipping the paid-elsewhere check: a payment from there drains it in the
  * same change, so no reservation stays outside the Paying Account.
  */
 export async function reserveToPayFrom(
@@ -149,15 +118,12 @@ export async function editAllocation(
   if (sameDetails(details, allocation)) return false;
   const account = await requireAccount(details.accountId);
   const accountChanged = details.accountId !== allocation.accountId;
-  if (accountChanged) {
-    checkMove(account, allocation);
-    refuseCard(account);
-  }
+  refuse(allocationAccountProblem(account, allocation));
   const addsToDestination =
     accountChanged ||
     !sameEnvelope(details.to, allocation.to) ||
     details.amountCents > allocation.amountCents;
-  await checkEnvelopes(details, account, addsToDestination);
+  await checkEnvelopes(details, account, addsToDestination ? undefined : allocation);
 
   await appendAllocationEvent(actor, allocation, ALLOCATION_EDITED, { ...details });
   requestSync();

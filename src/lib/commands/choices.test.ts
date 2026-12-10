@@ -11,6 +11,21 @@ import { HOUSEHOLD } from "@/test/events";
 import { createAccount, editAccount, retireAccount } from "./accounts";
 import { createCategory, createGroup } from "./categories";
 import { addTransaction, editTransaction } from "./transactions";
+import { addTransfer, editTransfer } from "./transfers";
+import { addAllocation, editAllocation } from "./allocations";
+import {
+  allocationAccountProblem,
+  allocationEnvelopeProblem,
+  envelopeCandidates,
+} from "@/lib/allocations/choices";
+import { cardPaymentEnvelope, UNASSIGNED_ENVELOPE, type Envelope } from "@/lib/allocations/events";
+import { getAllocation } from "@/lib/allocations/projection";
+import {
+  transferEnvelopeProblem,
+  transferFromProblem,
+  transferToProblem,
+} from "@/lib/transfers/choices";
+import { getTransfer } from "@/lib/transfers/projection";
 
 const MEMBER = { householdId: HOUSEHOLD, userId: "user-a" };
 
@@ -67,7 +82,7 @@ async function world<T>(before: (ids: Record<string, string>) => Promise<T>) {
   const accounts: AccountRow[] = [...(await listAccounts()), ...(await listRetiredAccounts())];
   const list = await readCategoryList();
   const categories: CategoryRow[] = [...categoriesInUse(list), ...list.retiredCategories];
-  return { ids, accounts, categories, recorded };
+  return { ids, accounts, categories, rows: { categories, accounts }, recorded };
 }
 
 /** The command succeeds exactly when the predicate finds no problem, and refuses with its message. */
@@ -87,6 +102,26 @@ const entry = (accountId: string, categoryId: string | null) => ({
 
 /** The details as the member would send them, keeping the card's usual Paying Account. */
 const edited = (transaction: TransactionRow) => ({ ...transaction, payingAccountId: undefined });
+
+const firstProblem = (...problems: (string | null)[]) =>
+  problems.find((problem) => problem !== null) ?? null;
+
+/** Every envelope the world can name, known before anything is retired. */
+const envelopesOf = (ids: Record<string, string>): Envelope[] => [
+  UNASSIGNED_ENVELOPE,
+  ...["groceries", "dining", "travel", "hobbies"].map((name): Envelope => ({
+    kind: "category",
+    id: ids[name] ?? "",
+  })),
+  ...["visa", "amex", "ownCard"].map((name) => cardPaymentEnvelope(ids[name] ?? "")),
+];
+
+/** Records one per candidate key, so each edit starts from the same record. */
+async function poolOf(keys: string[], record: () => Promise<{ id: string }>) {
+  const pool = new Map<string, string>();
+  for (const key of keys) pool.set(key, (await record()).id);
+  return (key: string) => pool.get(key) ?? "";
+}
 
 beforeEach(async () => {
   await resetLocalDatabase();
@@ -154,6 +189,220 @@ describe("transactions", () => {
         editTransaction(MEMBER, onDining.id, { ...edited(onDining), categoryId: category.id }),
         categoryProblem(category, bank, onDining.categoryId)
       );
+    }
+  });
+});
+
+describe("transfers", () => {
+  const transferOf = (
+    fromAccountId: string,
+    toAccountId: string,
+    fromEnvelope: Envelope,
+    toEnvelope: Envelope
+  ) => ({
+    date: "2026-10-12",
+    amountCents: parsePHP("100"),
+    fromAccountId,
+    toAccountId,
+    fromEnvelope,
+    toEnvelope,
+  });
+
+  it("records a new one exactly between the accounts and envelopes offered", async () => {
+    const { ids, accounts, rows } = await world(async () => null);
+    const byId = (id: string | undefined) => accounts.find((account) => account.id === id);
+    const bank = byId(ids.bank);
+    if (!bank) throw new Error("No Bank");
+
+    for (const from of accounts) {
+      for (const to of accounts) {
+        // The details check refuses this before any choice is checked.
+        if (from.id === to.id) continue;
+        const accountProblem = firstProblem(transferFromProblem(from), transferToProblem(to, from));
+        const envelopes =
+          accountProblem === null ? envelopeCandidates(rows) : [UNASSIGNED_ENVELOPE];
+        for (const fromEnvelope of envelopes) {
+          for (const toEnvelope of envelopes) {
+            const ends = { from, to, fromEnvelope };
+            await expectOutcome(
+              addTransfer(MEMBER, transferOf(from.id, to.id, fromEnvelope, toEnvelope)),
+              firstProblem(
+                accountProblem,
+                transferEnvelopeProblem("from", fromEnvelope, ends, rows),
+                transferEnvelopeProblem("to", toEnvelope, ends, rows)
+              )
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it("edits one onto exactly the accounts and envelopes offered, keeping its retired ones", async () => {
+    const { ids, accounts, rows, recorded } = await world(async (ids) => {
+      const keys = [...envelopesOf(ids), ...Object.values(ids)].map((value) =>
+        JSON.stringify(typeof value === "string" ? value : value)
+      );
+      const dining: Envelope = { kind: "category", id: ids.dining ?? "" };
+      const record = () =>
+        addTransfer(MEMBER, transferOf(ids.bank ?? "", ids.wallet ?? "", dining, dining));
+      return {
+        fromEnvelope: await poolOf(keys, record),
+        toEnvelope: await poolOf(keys, record),
+        bothEnvelopes: await poolOf(keys, record),
+        fromAccount: await poolOf(keys, record),
+        toAccount: await poolOf(keys, record),
+      };
+    });
+    const recordedIn = async (pool: (key: string) => string, key: string) => {
+      const transfer = await getTransfer(pool(key));
+      if (!transfer) throw new Error("Not recorded");
+      return transfer;
+    };
+    const byId = (id: string) => accounts.find((account) => account.id === id);
+    const outcome = async (
+      pool: (key: string) => string,
+      key: string,
+      change: (
+        transfer: Awaited<ReturnType<typeof recordedIn>>
+      ) => Parameters<typeof editTransfer>[2]
+    ) => {
+      const transfer = await recordedIn(pool, key);
+      const edited = change(transfer);
+      const from = byId(edited.fromAccountId);
+      const to = byId(edited.toAccountId);
+      if (!from || !to) throw new Error("No account");
+      const ends = { from, to, fromEnvelope: edited.fromEnvelope };
+      await expectOutcome(
+        editTransfer(MEMBER, transfer.id, edited),
+        firstProblem(
+          transferFromProblem(from, transfer),
+          transferToProblem(to, from, transfer),
+          transferEnvelopeProblem("from", edited.fromEnvelope, ends, rows, transfer),
+          transferEnvelopeProblem("to", edited.toEnvelope, ends, rows, transfer)
+        )
+      );
+    };
+
+    for (const envelope of envelopesOf(ids)) {
+      const key = JSON.stringify(envelope);
+      await outcome(recorded.fromEnvelope, key, (transfer) => ({
+        ...transfer,
+        fromEnvelope: envelope,
+      }));
+      await outcome(recorded.toEnvelope, key, (transfer) => ({
+        ...transfer,
+        toEnvelope: envelope,
+      }));
+      await outcome(recorded.bothEnvelopes, key, (transfer) => ({
+        ...transfer,
+        fromEnvelope: envelope,
+        toEnvelope: envelope,
+      }));
+    }
+    for (const account of accounts) {
+      const key = JSON.stringify(account.id);
+      await outcome(recorded.fromAccount, key, (transfer) => ({
+        ...transfer,
+        fromAccountId: account.id,
+      }));
+      await outcome(recorded.toAccount, key, (transfer) => ({
+        ...transfer,
+        toAccountId: account.id,
+      }));
+    }
+  });
+
+  it("saves a new amount on a transfer whose category was retired since", async () => {
+    const { recorded } = await world(async (ids) => {
+      const dining: Envelope = { kind: "category", id: ids.dining ?? "" };
+      return addTransfer(MEMBER, transferOf(ids.bank ?? "", ids.wallet ?? "", dining, dining));
+    });
+    const transfer = await getTransfer(recorded.id);
+    if (!transfer) throw new Error("Not recorded");
+
+    await editTransfer(MEMBER, transfer.id, { ...transfer, amountCents: parsePHP("250") });
+
+    expect(await getTransfer(transfer.id)).toMatchObject({ amountCents: parsePHP("250") });
+  });
+});
+
+describe("allocations", () => {
+  const allocationOf = (accountId: string, from: Envelope, to: Envelope) => ({
+    date: "2026-10-12",
+    accountId,
+    from,
+    to,
+    amountCents: parsePHP("100"),
+  });
+
+  it("records a new one exactly in the accounts and envelopes offered", async () => {
+    const { accounts, rows } = await world(async () => null);
+
+    for (const account of accounts) {
+      const accountProblem = allocationAccountProblem(account);
+      const envelopes = accountProblem === null ? envelopeCandidates(rows) : [UNASSIGNED_ENVELOPE];
+      for (const from of envelopes) {
+        for (const to of envelopes) {
+          if (JSON.stringify(from) === JSON.stringify(to)) continue;
+          await expectOutcome(
+            addAllocation(MEMBER, allocationOf(account.id, from, to)),
+            firstProblem(
+              accountProblem,
+              allocationEnvelopeProblem("from", from, account, rows),
+              allocationEnvelopeProblem("to", to, account, rows)
+            )
+          );
+        }
+      }
+    }
+  });
+
+  it("edits one onto exactly the accounts and envelopes offered, keeping its retired destination", async () => {
+    const { ids, accounts, rows, recorded } = await world(async (ids) => {
+      const keys = [...envelopesOf(ids), ...Object.values(ids)].map((value) =>
+        JSON.stringify(value)
+      );
+      const dining: Envelope = { kind: "category", id: ids.dining ?? "" };
+      const groceries: Envelope = { kind: "category", id: ids.groceries ?? "" };
+      const record = () => addAllocation(MEMBER, allocationOf(ids.bank ?? "", groceries, dining));
+      return {
+        from: await poolOf(keys, record),
+        to: await poolOf(keys, record),
+        account: await poolOf(keys, record),
+      };
+    });
+    const outcome = async (
+      pool: (key: string) => string,
+      key: string,
+      change: (input: ReturnType<typeof allocationOf>) => ReturnType<typeof allocationOf>
+    ) => {
+      const allocation = await getAllocation(pool(key));
+      const edited =
+        allocation && change(allocationOf(allocation.accountId, allocation.from, allocation.to));
+      const account = accounts.find((row) => row.id === edited?.accountId);
+      if (!allocation || !edited || !account) throw new Error("Not recorded");
+      if (JSON.stringify(edited.from) === JSON.stringify(edited.to)) return;
+      await expectOutcome(
+        editAllocation(MEMBER, allocation.id, edited),
+        firstProblem(
+          allocationAccountProblem(account, allocation),
+          allocationEnvelopeProblem("from", edited.from, account, rows),
+          allocationEnvelopeProblem("to", edited.to, account, rows, allocation)
+        )
+      );
+    };
+
+    for (const envelope of envelopesOf(ids)) {
+      const key = JSON.stringify(envelope);
+      await outcome(recorded.from, key, (input) => ({ ...input, from: envelope }));
+      await outcome(recorded.to, key, (input) => ({ ...input, to: envelope }));
+    }
+    for (const account of accounts) {
+      await outcome(recorded.account, JSON.stringify(account.id), (input) => ({
+        ...input,
+        accountId: account.id,
+      }));
     }
   });
 });
