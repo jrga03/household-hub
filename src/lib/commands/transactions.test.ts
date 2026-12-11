@@ -214,6 +214,24 @@ describe("addTransaction", () => {
     });
   });
 
+  it("records a transaction on a Personal account as the member's own", async () => {
+    const wallet = await createAccount(MEMBER, {
+      name: "My wallet",
+      type: "cash",
+      startingBalanceCents: peso("0"),
+      visibility: "personal",
+    });
+
+    await addTransaction(
+      MEMBER,
+      expense({ accountId: wallet.id, categoryId: await personalCategory(MEMBER) })
+    );
+
+    expect(await listTransactions()).toMatchObject([
+      { visibility: "personal", ownerUserId: MEMBER.userId },
+    ]);
+  });
+
   it("records a pending transaction when the member says so", async () => {
     await addTransaction(MEMBER, { ...expense(), status: "pending" });
 
