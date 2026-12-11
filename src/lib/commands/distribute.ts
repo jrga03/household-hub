@@ -1,5 +1,6 @@
 import { UNASSIGNED_ENVELOPE } from "@/lib/allocations/events";
-import { sumCents, ZERO_CENTS, type Cents } from "@/lib/currency";
+import { summarizeDistribution, type LineProblem } from "@/lib/budgets/distribute";
+import type { Cents } from "@/lib/currency";
 import { appendTogether } from "@/lib/events/log";
 import type { Actor } from "./accounts";
 import { addAllocation } from "./allocations";
@@ -19,32 +20,30 @@ export interface DistributeInput {
   lines: DistributeLineInput[];
 }
 
-function totalsByAccount(lines: DistributeLineInput[]): Map<string, Cents> {
-  const totals = new Map<string, Cents>();
-  for (const line of lines) {
-    totals.set(
-      line.accountId,
-      sumCents([totals.get(line.accountId) ?? ZERO_CENTS, line.amountCents])
-    );
-  }
-  return totals;
-}
+const PROBLEM_MESSAGE: Record<LineProblem, string> = {
+  duplicate: "Two lines for one category go to the same account.",
+  amountTooLarge: "Every line needs an amount of at most ₱9,999,999.99.",
+};
 
 /**
  * Splits the source's Unassigned across categories as one change: one
  * transfer of Unassigned into each other account (its lines' total), then an
- * allocation per line in its account. Lines without an amount are left out;
- * whatever isn't distributed stays in Unassigned, and asking for more than it
- * holds is allowed, like Move money.
+ * allocation per line in its account. A repeated category and account, or an
+ * amount past the maximum, refuses all of it. Lines without an amount are left
+ * out; whatever isn't distributed stays in Unassigned, and asking for more than
+ * it holds is allowed, like Move money.
  */
 export async function distributeMoney(
   actor: Actor,
   { sourceAccountId, date, lines }: DistributeInput
 ): Promise<void> {
+  const { byAccount, problems } = summarizeDistribution(lines, sourceAccountId);
+  const problem = problems.find((kind) => kind !== null);
+  if (problem) throw new Error(PROBLEM_MESSAGE[problem]);
   const funded = lines.filter((line) => line.amountCents > 0);
   if (funded.length === 0) throw new Error("Enter an amount on at least one line.");
   await appendTogether(async () => {
-    for (const [accountId, amountCents] of totalsByAccount(funded)) {
+    for (const { accountId, amountCents } of byAccount) {
       if (accountId === sourceAccountId) continue;
       await addTransfer(actor, {
         date,

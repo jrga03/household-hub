@@ -176,6 +176,26 @@ describe("distributeMoney", () => {
     ).rejects.toThrow("Enter an amount on at least one line.");
   });
 
+  it("refuses two lines for one category in the same account and appends nothing", async () => {
+    await payroll("2026-10-15");
+    const before = (await listUnpushed(1000)).length;
+
+    await expect(
+      distributeMoney(MEMBER, {
+        sourceAccountId: bpi,
+        date: "2026-10-15",
+        lines: [
+          { categoryId: groceries, accountId: gcash, amountCents: peso("800") },
+          { categoryId: groceries, accountId: gcash, amountCents: peso("200") },
+        ],
+      })
+    ).rejects.toThrow("Two lines for one category go to the same account.");
+
+    expect(await listTransfers()).toEqual([]);
+    expect(await listAllocations()).toEqual([]);
+    expect(await listUnpushed(1000)).toHaveLength(before);
+  });
+
   it("keeps none of it when one line is refused", async () => {
     await payroll("2026-10-15");
     await retireCategory(MEMBER, utilities);

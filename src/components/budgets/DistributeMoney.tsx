@@ -24,8 +24,9 @@ import { isCreditCard } from "@/lib/accounts/events";
 import { accountNamesOf, type AccountRow } from "@/lib/accounts/projection";
 import {
   canReceive,
+  accountForNewLine,
   categoriesHeldBy,
-  summarizeByAccount,
+  summarizeDistribution,
   type DistributeLine,
   type DistributeMode,
 } from "@/lib/budgets/distribute";
@@ -39,10 +40,8 @@ import { distributeMoney, type DistributeLineInput } from "@/lib/commands/distri
 import {
   diffCents,
   formatPHPInput,
-  MAX_AMOUNT_CENTS,
   parsePHPSafe,
   PESO_SIGN,
-  sumCents,
   ZERO_CENTS,
   type Cents,
 } from "@/lib/currency";
@@ -245,16 +244,6 @@ const toDraft = (line: DistributeLine): LineDraft => ({
 
 const DUPLICATE_LINE = "Already on a line for this account";
 
-/** The line repeats an earlier line's category and account. */
-const isDuplicate = (earlier: LineDraft[], line: LineDraft) =>
-  earlier.some(
-    (other) => other.categoryId === line.categoryId && other.accountId === line.accountId
-  );
-
-/** An amount past the maximum is null. */
-const lineAmount = (line: LineDraft): Cents | null =>
-  line.amountCents > MAX_AMOUNT_CENTS ? null : line.amountCents;
-
 function LinesForm({
   actor,
   source,
@@ -287,28 +276,22 @@ function LinesForm({
   // added by hand has no budget this month unless a prefilled line already shows it.
   const addLine = (category: CategoryRow) =>
     setLines((current) => {
-      const taken = current.filter((line) => line.categoryId === category.id);
-      const account = [source, ...destinations].find(
-        (choice) => !taken.some((line) => line.accountId === choice.id)
-      );
+      const accountIds = [source, ...destinations].map((account) => account.id);
+      const budgeted = current.find((line) => line.categoryId === category.id);
       return [
         ...current,
         toDraft({
           categoryId: category.id,
-          accountId: account?.id ?? source.id,
+          accountId: accountForNewLine(current, category.id, accountIds) ?? source.id,
           amountCents: null,
-          budgetCents: taken[0]?.budgetCents ?? null,
+          budgetCents: budgeted?.budgetCents ?? null,
           fundingAccountRetired: false,
         }),
       ];
     });
 
-  const total = sumCents(lines.map((line) => lineAmount(line) ?? ZERO_CENTS));
+  const { total, byAccount, problems } = summarizeDistribution(lines, source.id);
   const left = diffCents(available.cents, total);
-  const accountTotals = summarizeByAccount(
-    lines.map((line) => ({ accountId: line.accountId, amountCents: lineAmount(line) })),
-    source.id
-  );
   const accountNames = accountNamesOf(accounts);
   const [fundedOpen, setFundedOpen] = useState(false);
   const fundedId = useId();
@@ -318,7 +301,7 @@ function LinesForm({
       line={line}
       name={names.get(line.categoryId) ?? "Category"}
       destinations={destinations}
-      error={isDuplicate(lines.slice(0, index), line) ? DUPLICATE_LINE : undefined}
+      error={problems[index] === "duplicate" ? DUPLICATE_LINE : undefined}
       onChange={(update) => change(line.key, update)}
     />
   );
@@ -327,18 +310,22 @@ function LinesForm({
   const alreadyFunded = indexed.filter(([, line]) => line.alreadyFunded);
 
   const [error, submit] = useActionState(async () => {
-    const funded: DistributeLineInput[] = [];
     for (const [index, line] of lines.entries()) {
-      const amountCents = lineAmount(line);
       const name = names.get(line.categoryId) ?? "a category";
-      if (amountCents === null) return `Check the amount for ${name}.`;
-      if (isDuplicate(lines.slice(0, index), line)) {
+      if (problems[index] === "amountTooLarge") return `Check the amount for ${name}.`;
+      if (problems[index] === "duplicate") {
         return `Two ${name} lines go to the same account. Choose another account for one.`;
       }
-      funded.push({ categoryId: line.categoryId, accountId: line.accountId, amountCents });
     }
+    const commandLines: DistributeLineInput[] = lines.map(
+      ({ categoryId, accountId, amountCents }) => ({
+        categoryId,
+        accountId,
+        amountCents,
+      })
+    );
     try {
-      await distributeMoney(actor, { sourceAccountId: source.id, date, lines: funded });
+      await distributeMoney(actor, { sourceAccountId: source.id, date, lines: commandLines });
     } catch (caught) {
       return errorMessage(caught, "Couldn't distribute the money.");
     }
@@ -424,9 +411,9 @@ function LinesForm({
         )}
       </div>
 
-      {accountTotals.length > 0 && (
+      {byAccount.length > 0 && (
         <ul aria-label="Where the money goes" className="space-y-1 text-body">
-          {accountTotals.map(({ accountId, amountCents }) => (
+          {byAccount.map(({ accountId, amountCents }) => (
             <li key={accountId} className="flex justify-between gap-4">
               <span className="text-muted-foreground">
                 {accountId === source.id
