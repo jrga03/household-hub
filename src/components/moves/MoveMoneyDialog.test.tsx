@@ -36,15 +36,24 @@ describe("MoveMoneyDialog", () => {
     expect(screen.getByRole("radiogroup", { name: "Status" })).toBeInTheDocument();
   });
 
-  it("opens on Between categories when preset, with no Cleared / Pending", async () => {
+  it("opens on Between categories in the given account, with no direction or Cleared / Pending", async () => {
     await bankNamed("BPI");
+    const gcash = await bankNamed("GCash");
 
-    render(<MoveMoneyDialog actor={MEMBER} initialType="categories" onClose={vi.fn()} />);
+    render(
+      <MoveMoneyDialog
+        actor={MEMBER}
+        initialType="categories"
+        initialAccountId={gcash.id}
+        onClose={vi.fn()}
+      />
+    );
 
     await typeSwitch();
     expect(screen.getByRole("radio", { name: "Between categories" })).toBeChecked();
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/The balance doesn't change/);
-    expect(screen.getByLabelText("Account")).toBeInTheDocument();
+    expect(screen.getByLabelText("Account")).toHaveTextContent("GCash");
+    expect(screen.queryByRole("radio", { name: "Expense" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "Status" })).not.toBeInTheDocument();
   });
 

@@ -23,12 +23,6 @@ export const TRANSFER_TYPE = "transfer";
 /** The type filter's value for balance corrections. */
 export const CORRECTION_TYPE = "correction";
 
-/** The new-entry choice for Move money; it keeps the value it had when it only made transfers. */
-export const MOVE_DIRECTION = "transfer";
-
-/** What a new entry is: Expense, Income or Move money. */
-export type EntryDirection = TransactionType | typeof MOVE_DIRECTION;
-
 export type ListType = TransactionType | typeof TRANSFER_TYPE | typeof CORRECTION_TYPE;
 
 /**
