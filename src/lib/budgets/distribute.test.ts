@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { parsePHP, sumCents, type Cents } from "@/lib/currency";
+import { MAX_AMOUNT_CENTS, parsePHP, sumCents, type Cents } from "@/lib/currency";
 import { resetLocalDatabase } from "@/lib/dexie/reset";
 import { createAccount, retireAccount } from "@/lib/commands/accounts";
 import { setBudget } from "@/lib/commands/budgets";
 import { createCategory, createGroup, retireCategory } from "@/lib/commands/categories";
 import { distributeMoney } from "@/lib/commands/distribute";
 import { addPayday, retirePayday } from "@/lib/commands/paydays";
-import { readDistributeLines, readPaydayChoices, summarizeByAccount } from "./distribute";
+import {
+  accountForNewLine,
+  readDistributeLines,
+  readPaydayChoices,
+  summarizeDistribution,
+} from "./distribute";
 import { HOUSEHOLD } from "@/test/events";
 
 const MEMBER = { householdId: HOUSEHOLD, userId: "user-a" };
@@ -253,28 +258,89 @@ describe("readPaydayChoices", () => {
   });
 });
 
-describe("summarizeByAccount", () => {
-  it("sums lines per destination account, keeps the source last, and leaves out zero totals", () => {
-    const lines = [
-      { accountId: "bpi", amountCents: peso("6000") },
-      { accountId: "gcash", amountCents: peso("3000") },
-      { accountId: "bdo", amountCents: null },
-      { accountId: "bpi", amountCents: peso("8000") },
-      { accountId: "maya", amountCents: peso("1500") },
-      { accountId: "gcash", amountCents: peso("500") },
-      { accountId: "bdo", amountCents: peso("0") },
-    ];
+const line = (accountId: string, amount: string | null, categoryId = "groceries") => ({
+  categoryId,
+  accountId,
+  amountCents: amount === null ? null : peso(amount),
+});
 
-    expect(summarizeByAccount(lines, "bpi")).toEqual([
-      { accountId: "gcash", amountCents: 350000 },
-      { accountId: "maya", amountCents: 150000 },
-      { accountId: "bpi", amountCents: 1400000 },
-    ]);
+describe("summarizeDistribution", () => {
+  it.each([
+    {
+      name: "sums lines per destination account, keeps the source last, and leaves out zero totals",
+      lines: [
+        line("bpi", "6000", "utilities"),
+        line("gcash", "3000", "transportation"),
+        line("bdo", null, "rent"),
+        line("bpi", "8000"),
+        line("maya", "1500", "savings"),
+        line("gcash", "500", "load"),
+        line("bdo", "0", "water"),
+      ],
+      total: 1900000,
+      byAccount: [
+        { accountId: "gcash", amountCents: 350000 },
+        { accountId: "maya", amountCents: 150000 },
+        { accountId: "bpi", amountCents: 1400000 },
+      ],
+      problems: [null, null, null, null, null, null, null],
+    },
+    {
+      name: "leaves out the source row when nothing stays in it",
+      lines: [line("gcash", "200")],
+      total: 20000,
+      byAccount: [{ accountId: "gcash", amountCents: 20000 }],
+      problems: [null],
+    },
+    {
+      name: "flags every repeat of a category and account, blank ones too",
+      lines: [line("bpi", null), line("bpi", null), line("gcash", "100"), line("bpi", "50")],
+      total: 15000,
+      byAccount: [
+        { accountId: "gcash", amountCents: 10000 },
+        { accountId: "bpi", amountCents: 5000 },
+      ],
+      problems: [null, "duplicate", null, "duplicate"],
+    },
+    {
+      name: "flags an amount past the maximum and counts it as zero",
+      lines: [
+        {
+          categoryId: "groceries",
+          accountId: "gcash",
+          amountCents: (MAX_AMOUNT_CENTS + 1) as Cents,
+        },
+        line("bpi", "100", "rent"),
+      ],
+      total: 10000,
+      byAccount: [{ accountId: "bpi", amountCents: 10000 }],
+      problems: ["amountTooLarge", null],
+    },
+  ])("$name", ({ lines, total, byAccount, problems }) => {
+    expect(summarizeDistribution(lines, "bpi")).toEqual({ total, byAccount, problems });
   });
+});
 
-  it("leaves out the source row when nothing stays in it", () => {
-    expect(summarizeByAccount([{ accountId: "gcash", amountCents: peso("200") }], "bpi")).toEqual([
-      { accountId: "gcash", amountCents: 20000 },
-    ]);
+describe("accountForNewLine", () => {
+  const accountIds = ["bpi", "gcash", "maya"];
+
+  it.each([
+    {
+      name: "the first account when the category has no line",
+      lines: [line("bpi", "1", "rent")],
+      expected: "bpi",
+    },
+    {
+      name: "skips the accounts the category is on",
+      lines: [line("bpi", null), line("gcash", "1")],
+      expected: "maya",
+    },
+    {
+      name: "null when every account has the category",
+      lines: [line("maya", null), line("bpi", null), line("gcash", null)],
+      expected: null,
+    },
+  ])("$name", ({ lines, expected }) => {
+    expect(accountForNewLine(lines, "groceries", accountIds)).toBe(expected);
   });
 });

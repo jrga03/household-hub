@@ -9,7 +9,14 @@ import { isCreditCard } from "@/lib/accounts/events";
 import { getAccount, type AccountRow } from "@/lib/accounts/projection";
 import { categoryChoices } from "@/lib/categories/choices";
 import { readCategoryList, type CategoryList, type CategoryRow } from "@/lib/categories/projection";
-import { addCentsTo, diffCents, sumCents, ZERO_CENTS, type Cents } from "@/lib/currency";
+import {
+  addCentsTo,
+  diffCents,
+  MAX_AMOUNT_CENTS,
+  sumCents,
+  ZERO_CENTS,
+  type Cents,
+} from "@/lib/currency";
 import { db } from "@/lib/dexie/db";
 import { sameOwnership } from "@/lib/events/ownership";
 import { paydaysNamedOrInUse, readPaydays, type PaydayRow } from "@/lib/paydays/projection";
@@ -148,20 +155,54 @@ export interface AccountTotal {
   amountCents: Cents;
 }
 
-/**
- * How much the lines send to each account other than the source, in the
- * order the accounts first appear, then what stays in the source. Blank
- * lines count as zero; accounts with a zero total are left out.
- */
-export function summarizeByAccount(
-  lines: Pick<DistributeLine, "accountId" | "amountCents">[],
-  sourceAccountId: string
-): AccountTotal[] {
-  const totals = new Map<string, Cents>();
-  for (const line of lines) addCentsTo(totals, line.accountId, line.amountCents ?? ZERO_CENTS);
-  const rows = [...totals].map(([accountId, amountCents]) => ({ accountId, amountCents }));
-  return [
-    ...rows.filter((row) => row.accountId !== sourceAccountId),
-    ...rows.filter((row) => row.accountId === sourceAccountId),
-  ].filter((row) => row.amountCents > 0);
+export type LineProblem = "duplicate" | "amountTooLarge";
+
+export interface DistributionSummary {
+  total: Cents;
+  /**
+   * How much the lines send to each account other than the source, in the
+   * order the accounts first appear, then what stays in the source. Accounts
+   * with a zero total are left out.
+   */
+  byAccount: AccountTotal[];
+  /** One per line, in order: it repeats an earlier line's category and account, or its amount is past the maximum. */
+  problems: (LineProblem | null)[];
 }
+
+type SummaryLine = Pick<DistributeLine, "categoryId" | "accountId" | "amountCents">;
+
+/** Blank lines and lines past the maximum count as zero. */
+export function summarizeDistribution(
+  lines: SummaryLine[],
+  sourceAccountId: string
+): DistributionSummary {
+  const totals = new Map<string, Cents>();
+  const problems = lines.map((line, index): LineProblem | null => {
+    const tooLarge = line.amountCents !== null && line.amountCents > MAX_AMOUNT_CENTS;
+    addCentsTo(totals, line.accountId, tooLarge ? ZERO_CENTS : (line.amountCents ?? ZERO_CENTS));
+    if (lines.slice(0, index).some((earlier) => sameLine(earlier, line))) return "duplicate";
+    return tooLarge ? "amountTooLarge" : null;
+  });
+  const rows = [...totals].map(([accountId, amountCents]) => ({ accountId, amountCents }));
+  return {
+    total: sumCents(rows.map((row) => row.amountCents)),
+    byAccount: [
+      ...rows.filter((row) => row.accountId !== sourceAccountId),
+      ...rows.filter((row) => row.accountId === sourceAccountId),
+    ].filter((row) => row.amountCents > 0),
+    problems,
+  };
+}
+
+const sameLine = (a: Omit<SummaryLine, "amountCents">, b: Omit<SummaryLine, "amountCents">) =>
+  a.categoryId === b.categoryId && a.accountId === b.accountId;
+
+/** The first of `accountIds` with no line for the category; null when each has one. */
+export const accountForNewLine = (
+  lines: Omit<SummaryLine, "amountCents">[],
+  categoryId: string,
+  accountIds: string[]
+): string | null =>
+  accountIds.find(
+    (accountId) => !lines.some((line) => sameLine(line, { categoryId, accountId }))
+  ) ?? null;
