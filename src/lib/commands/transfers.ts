@@ -160,3 +160,15 @@ export const restoreTransfers = (actor: Actor, transferIds: string[]) =>
     (transfer) => !transfer.removed,
     (transfer) => restoreTransfer(actor, transfer.id)
   );
+
+export const setTransfersStatus = (
+  actor: Actor,
+  transferIds: string[],
+  status: TransactionStatus
+) =>
+  changeEach(
+    transferIds,
+    requireTransfer,
+    (transfer) => transfer.status === status,
+    (transfer) => setTransferStatus(actor, transfer.id, status)
+  );

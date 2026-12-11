@@ -1,32 +1,15 @@
 import { format } from "date-fns";
 import { FormFooter, FormSheet } from "@/components/app/FormSheet";
-import { changeWithUndo } from "@/components/app/withUndo";
 import { categoryNames } from "@/components/allocations/envelopes";
 import { useAccountNames } from "@/hooks/useAccounts";
 import { useCategoryList } from "@/hooks/useCategories";
 import { envelopeLabel } from "@/lib/allocations/envelope";
 import type { Actor } from "@/lib/commands/accounts";
-import { removeBalanceCorrection, restoreBalanceCorrection } from "@/lib/commands/corrections";
 import { CORRECTION_LABEL, isMoneyIn } from "@/lib/corrections/events";
 import type { BalanceCorrectionRow } from "@/lib/corrections/projection";
 import { parseLocalDate } from "@/lib/utils/dates";
-import { confirmRemoval } from "@/components/transactions/confirmRemoval";
+import { removeRowsWithUndo } from "@/components/transactions/removeRowsWithUndo";
 import { Money } from "@/components/app/Money";
-
-/** Asks first, then removes the correction, offering Undo in the toast. Resolves whether it was removed. */
-export async function removeCorrectionWithUndo(
-  actor: Actor,
-  correction: BalanceCorrectionRow
-): Promise<boolean> {
-  if (!(await confirmRemoval(CORRECTION_LABEL, correction.amountCents))) return false;
-  return changeWithUndo({
-    change: () => removeBalanceCorrection(actor, correction.id),
-    undo: () => restoreBalanceCorrection(actor, correction.id),
-    done: "Removed the balance correction",
-    failed: "Couldn't remove the correction.",
-    undoFailed: "Couldn't restore the correction.",
-  });
-}
 
 export function CorrectionDialog({
   actor,
@@ -61,7 +44,7 @@ export function CorrectionDetails({
   const envelope = envelopeLabel(correction.envelope, categoryNames(categories), accountNames);
 
   const remove = async () => {
-    if (await removeCorrectionWithUndo(actor, correction)) onClose();
+    if (await removeRowsWithUndo(actor, [correction], CORRECTION_LABEL)) onClose();
   };
 
   return (

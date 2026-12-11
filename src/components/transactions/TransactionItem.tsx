@@ -6,7 +6,8 @@ import type { Actor } from "@/lib/commands/accounts";
 import { CORRECTION_LABEL } from "@/lib/corrections/events";
 import { isCorrection, isTransfer, statusOf, type ListRow as Row } from "@/lib/transactions/filter";
 import { cn } from "@/lib/utils";
-import { removeRow, RowQuickActions, useStatusToggle } from "./rowActions";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
+import { RowQuickActions, useStatusToggle } from "./rowActions";
 import type { RowDisplay } from "./rowDisplay";
 import { REVEAL_WIDTH, useRowGestures, type RevealedAction } from "./useRowGestures";
 
@@ -101,7 +102,7 @@ export function TransactionItem({
           type="button"
           className="absolute inset-y-0 right-0 bg-destructive px-2 text-body font-medium text-destructive-foreground"
           style={{ width: REVEAL_WIDTH }}
-          onClick={() => void removeRow(actor, row, label)}
+          onClick={() => void removeRowsWithUndo(actor, [row], label)}
         >
           Remove
         </button>

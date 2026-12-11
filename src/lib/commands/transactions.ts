@@ -291,6 +291,17 @@ export const restoreTransactions = (actor: Actor, transactionIds: string[]) =>
     (transaction) => restoreTransaction(actor, transaction.id)
   );
 
+export const setTransactionsStatus = (
+  actor: Actor,
+  transactionIds: string[],
+  status: TransactionStatus
+) =>
+  changeEachTransaction(
+    transactionIds,
+    (transaction) => transaction.status === status,
+    (transaction) => setTransactionStatus(actor, transaction.id, status)
+  );
+
 /** Paying back an Out-of-pocket expense is marking it cleared (ADR 0012). */
 export const markPaidBack = (actor: Actor, transactionIds: string[]) =>
   changeEachTransaction(
