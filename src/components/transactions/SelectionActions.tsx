@@ -20,7 +20,8 @@ import {
 } from "@/lib/commands/transactions";
 import type { BulkResult } from "@/lib/commands/bulk";
 import { isTransaction, type ListRow } from "@/lib/transactions/filter";
-import { removeRowsWithUndo, reportFailures } from "./removeRowsWithUndo";
+import { reportBulk, reportFailures } from "./bulkFeedback";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
 import { isOpenOutOfPocket } from "@/lib/transactions/owed";
 import type { TransactionRow } from "@/lib/transactions/projection";
 import { countOf, errorMessage } from "@/lib/utils";
@@ -69,9 +70,7 @@ export function SelectionActions({
     startActing(async () => {
       try {
         const result = await command();
-        reportFailures(result, selected);
-        if (result.changed.length > 0) onChanged(result);
-        else if (result.failed.length === 0) toast.info(alreadyMessage);
+        if (reportBulk(result, selected, alreadyMessage)) onChanged(result);
         // Kept when nothing could change, so the member can retry.
         if (result.changed.length > 0 || result.failed.length === 0) onDone();
       } catch (caught) {
