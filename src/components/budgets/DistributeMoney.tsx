@@ -317,13 +317,15 @@ function LinesForm({
         return `Two ${name} lines go to the same account. Choose another account for one.`;
       }
     }
-    const input: DistributeLineInput[] = lines.map(({ categoryId, accountId, amountCents }) => ({
-      categoryId,
-      accountId,
-      amountCents,
-    }));
+    const commandLines: DistributeLineInput[] = lines.map(
+      ({ categoryId, accountId, amountCents }) => ({
+        categoryId,
+        accountId,
+        amountCents,
+      })
+    );
     try {
-      await distributeMoney(actor, { sourceAccountId: source.id, date, lines: input });
+      await distributeMoney(actor, { sourceAccountId: source.id, date, lines: commandLines });
     } catch (caught) {
       return errorMessage(caught, "Couldn't distribute the money.");
     }

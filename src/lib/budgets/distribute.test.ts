@@ -316,6 +316,16 @@ describe("summarizeDistribution", () => {
       byAccount: [{ accountId: "bpi", amountCents: 10000 }],
       problems: ["amountTooLarge", null],
     },
+    {
+      name: "flags a repeat past the maximum by its amount",
+      lines: [
+        line("bpi", "100"),
+        { ...line("bpi", null), amountCents: (MAX_AMOUNT_CENTS + 1) as Cents },
+      ],
+      total: 10000,
+      byAccount: [{ accountId: "bpi", amountCents: 10000 }],
+      problems: [null, "amountTooLarge"],
+    },
   ])("$name", ({ lines, total, byAccount, problems }) => {
     expect(summarizeDistribution(lines, "bpi")).toEqual({ total, byAccount, problems });
   });

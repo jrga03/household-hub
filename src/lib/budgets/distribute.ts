@@ -165,11 +165,12 @@ export interface DistributionSummary {
    * with a zero total are left out.
    */
   byAccount: AccountTotal[];
-  /** One per line, in order: it repeats an earlier line's category and account, or its amount is past the maximum. */
+  /** One per line, in order: its amount is past the maximum, or it repeats an earlier line's category and account. */
   problems: (LineProblem | null)[];
 }
 
-type SummaryLine = Pick<DistributeLine, "categoryId" | "accountId" | "amountCents">;
+type LineSlot = Pick<DistributeLine, "categoryId" | "accountId">;
+type SummaryLine = LineSlot & Pick<DistributeLine, "amountCents">;
 
 /** Blank lines and lines past the maximum count as zero. */
 export function summarizeDistribution(
@@ -180,8 +181,8 @@ export function summarizeDistribution(
   const problems = lines.map((line, index): LineProblem | null => {
     const tooLarge = line.amountCents !== null && line.amountCents > MAX_AMOUNT_CENTS;
     addCentsTo(totals, line.accountId, tooLarge ? ZERO_CENTS : (line.amountCents ?? ZERO_CENTS));
-    if (lines.slice(0, index).some((earlier) => sameLine(earlier, line))) return "duplicate";
-    return tooLarge ? "amountTooLarge" : null;
+    if (tooLarge) return "amountTooLarge";
+    return lines.slice(0, index).some((earlier) => sameSlot(earlier, line)) ? "duplicate" : null;
   });
   const rows = [...totals].map(([accountId, amountCents]) => ({ accountId, amountCents }));
   return {
@@ -194,15 +195,15 @@ export function summarizeDistribution(
   };
 }
 
-const sameLine = (a: Omit<SummaryLine, "amountCents">, b: Omit<SummaryLine, "amountCents">) =>
+const sameSlot = (a: LineSlot, b: LineSlot) =>
   a.categoryId === b.categoryId && a.accountId === b.accountId;
 
 /** The first of `accountIds` with no line for the category; null when each has one. */
 export const accountForNewLine = (
-  lines: Omit<SummaryLine, "amountCents">[],
+  lines: LineSlot[],
   categoryId: string,
   accountIds: string[]
 ): string | null =>
   accountIds.find(
-    (accountId) => !lines.some((line) => sameLine(line, { categoryId, accountId }))
+    (accountId) => !lines.some((line) => sameSlot(line, { categoryId, accountId }))
   ) ?? null;

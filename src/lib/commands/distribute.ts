@@ -29,9 +29,9 @@ const PROBLEM_MESSAGE: Record<LineProblem, string> = {
  * Splits the source's Unassigned across categories as one change: one
  * transfer of Unassigned into each other account (its lines' total), then an
  * allocation per line in its account. A repeated category and account, or an
- * amount past the maximum, refuses all of it. Lines without an amount are left out;
- * whatever isn't distributed stays in Unassigned, and asking for more than it
- * holds is allowed, like Move money.
+ * amount past the maximum, refuses all of it. Lines without an amount are left
+ * out; whatever isn't distributed stays in Unassigned, and asking for more than
+ * it holds is allowed, like Move money.
  */
 export async function distributeMoney(
   actor: Actor,
