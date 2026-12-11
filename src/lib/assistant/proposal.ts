@@ -1,26 +1,25 @@
 /**
- * add_transaction never records: it checks the model's arguments the way the form
- * would and returns a Proposal. Only the member's Confirm calls addTransaction
+ * add_transaction never records: it runs the command's own check on the model's
+ * arguments and returns a Proposal. Only the member's Confirm calls addTransaction
  * (ADR 0010).
  */
 
-import { canBeOutOfPocket } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
-import { canHoldMoneyIn, type CategoryRow } from "@/lib/categories/projection";
+import type { CategoryRow } from "@/lib/categories/projection";
 import type { TransactionInput } from "@/lib/commands/transactions";
 import { formatPHP, parsePHPSafe } from "@/lib/currency";
-import { VISIBILITY_LABELS } from "@/lib/events/ownership";
 import { localDate } from "@/lib/utils/dates";
+import { isTransactionType, type TransactionType } from "@/lib/transactions/events";
 import {
-  checkTransactionDetails,
-  isTransactionType,
-  type TransactionType,
-} from "@/lib/transactions/events";
+  newTransactionProblem,
+  outOfPocketProblem,
+  type NewTransactionProblem,
+} from "@/lib/transactions/choices";
 import {
   optionalBoolean,
   optionalString,
-  requireUsableAccount,
-  requireUsableCategory,
+  requireVisibleAccount,
+  requireVisibleCategory,
   ToolError,
   type ToolArguments,
 } from "./arguments";
@@ -50,17 +49,11 @@ async function readAccount(
   outOfPocket: boolean
 ): Promise<AccountRow> {
   const accountId = optionalString(args, "account_id");
-  if (accountId !== undefined) {
-    const account = await requireUsableAccount(userId, accountId);
-    if (outOfPocket && !canBeOutOfPocket(account)) {
-      throw new ToolError(
-        `${account.name} can't pay the member back. Choose a Household account that isn't a credit card.`
-      );
-    }
-    return account;
-  }
+  if (accountId !== undefined) return requireVisibleAccount(userId, accountId);
   const usable = await listUsableAccounts(userId);
-  const defaultAccount = onlyAccount(outOfPocket ? usable.filter(canBeOutOfPocket) : usable);
+  const defaultAccount = onlyAccount(
+    outOfPocket ? usable.filter((account) => outOfPocketProblem(account) === null) : usable
+  );
   if (defaultAccount) return defaultAccount;
   throw new ToolError(
     outOfPocket
@@ -72,7 +65,6 @@ async function readAccount(
 async function readCategory(
   args: ToolArguments,
   userId: string,
-  account: AccountRow,
   type: TransactionType
 ): Promise<CategoryRow | null> {
   const categoryId = optionalString(args, "category_id");
@@ -83,38 +75,38 @@ async function readCategory(
     }
     return null;
   }
-  const category = await requireUsableCategory(userId, categoryId);
-  if (!canHoldMoneyIn(category, account)) {
-    throw new ToolError(
-      `${category.name} can't hold money in ${account.name}. Choose a ${VISIBILITY_LABELS[account.visibility]} category.`
-    );
+  return requireVisibleCategory(userId, categoryId);
+}
+
+/** The model gets the form's message, except where it needs to know what to ask. */
+function toolMessage(problem: NewTransactionProblem, account: AccountRow): string {
+  if (problem.kind === "description") {
+    return "description is required: what or where, in the member's words.";
   }
-  return category;
+  if (problem.kind === "outOfPocketAccount") {
+    return `${account.name} can't pay the member back. ${problem.message}`;
+  }
+  return problem.message;
 }
 
 export async function proposeTransaction(args: ToolArguments, { userId, now }: AssistantSession) {
   const type = optionalString(args, "type") ?? "expense";
   if (!isTransactionType(type)) throw new ToolError("type must be expense or income.");
   const outOfPocket = optionalBoolean(args, "out_of_pocket");
-  if (outOfPocket && type !== "expense") {
-    throw new ToolError("Only an expense can be out-of-pocket.");
-  }
   const amountCents = readAmount(args);
   const account = await readAccount(args, userId, outOfPocket);
-  const category = await readCategory(args, userId, account, type);
-  const { details, problem } = checkTransactionDetails({
-    date: optionalString(args, "date") ?? localDate(now),
-    type,
-    amountCents,
-    accountId: account.id,
-    categoryId: category?.id ?? null,
-    description: optionalString(args, "description"),
-    notes: optionalString(args, "notes"),
-  });
-  if (problem !== null) throw new ToolError(problem);
-  if (details.description === "") {
-    throw new ToolError("description is required: what or where, in the member's words.");
-  }
+  const category = await readCategory(args, userId, type);
+  const { details, problem } = newTransactionProblem(
+    {
+      date: optionalString(args, "date") ?? localDate(now),
+      type,
+      amountCents,
+      description: optionalString(args, "description"),
+      notes: optionalString(args, "notes"),
+    },
+    { account, category, outOfPocket }
+  );
+  if (problem !== null) throw new ToolError(toolMessage(problem, account));
 
   const proposal: TransactionProposal = {
     date: details.date,

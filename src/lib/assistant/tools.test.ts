@@ -544,7 +544,6 @@ describe("add_transaction", () => {
     ["1e3", /^amount must be a decimal PHP string/],
     ["250.555", /^amount must be a decimal PHP string/],
     ["-250", /^amount must be a decimal PHP string/],
-    ["0", /^The amount must be more than zero/],
     ["99999999", /^amount: Amount exceeds maximum/],
   ])("answers the amount %j with an error", async (amount, error) => {
     const { result, proposal } = await run("add_transaction", {
@@ -561,9 +560,7 @@ describe("add_transaction", () => {
     [{ amount: 250 }, "amount must be a string."],
     [{ amount: undefined }, "amount is required, a decimal PHP string."],
     [{ type: "transfer" }, "type must be expense or income."],
-    [{ date: "2026-02-30" }, "Choose a date."],
     [{ description: "" }, "description is required: what or where, in the member's words."],
-    [{ description: "x".repeat(121) }, "A description can be at most 120 characters."],
     [
       { account_id: UNKNOWN_ID },
       `No account has the id ${UNKNOWN_ID}. Use an id from the session context.`,
@@ -584,25 +581,38 @@ describe("add_transaction", () => {
     expect(proposal).toBeNull();
   });
 
-  it("answers a retired account or category with an error", async () => {
-    const food = await createGroup(MEMBER, { name: "More food" });
-    const snacks = await createCategory(MEMBER, { name: "Snacks", groupId: food.id });
-    await retireCategory(MEMBER, snacks.id);
-    const old = await createAccount(MEMBER, {
-      name: "Old bank",
-      type: "bank",
+  it("treats another member's Personal account or category as unknown", async () => {
+    const theirs = await createAccount(OTHER_MEMBER, {
+      name: "Their wallet",
+      type: "cash",
       startingBalanceCents: parsePHP("0"),
+      visibility: "personal",
     });
-    await retireAccount(MEMBER, old.id);
+    const mine = await createGroup(OTHER_MEMBER, { name: "Theirs", visibility: "personal" });
+    const hobbies = await createCategory(OTHER_MEMBER, { name: "Hobbies", groupId: mine.id });
     const base = { amount: "250", description: "Jollibee" };
 
     expect(
-      (await run("add_transaction", { ...base, account_id: old.id, category_id: groceriesId }))
+      (await run("add_transaction", { ...base, account_id: theirs.id, category_id: groceriesId }))
         .result
-    ).toEqual({ error: "Old bank is retired. Use an account in use." });
-    expect((await run("add_transaction", { ...base, category_id: snacks.id })).result).toEqual({
-      error: "Snacks is retired. Use a category in use.",
+    ).toEqual({ error: `No account has the id ${theirs.id}. Use an id from the session context.` });
+    expect((await run("add_transaction", { ...base, category_id: hobbies.id })).result).toEqual({
+      error: `No category has the id ${hobbies.id}. Use an id from the session context.`,
     });
+  });
+
+  it("answers any other problem in the form's words", async () => {
+    await retireAccount(MEMBER, gcashId);
+
+    const { result, proposal } = await run("add_transaction", {
+      amount: "250",
+      account_id: gcashId,
+      category_id: groceriesId,
+      description: "Jollibee",
+    });
+
+    expect(result).toEqual({ error: "GCash is retired. Choose one in use." });
+    expect(proposal).toBeNull();
   });
 
   describe("out_of_pocket", () => {
@@ -628,17 +638,6 @@ describe("add_transaction", () => {
 
       expect(proposal).toMatchObject({ accountId: cash.id, outOfPocket: true });
       expect(result.proposed).toMatchObject({ outOfPocket: true });
-    });
-
-    it("answers income with an error", async () => {
-      const { result, proposal } = await run("add_transaction", {
-        ...expense,
-        type: "income",
-        account_id: gcashId,
-      });
-
-      expect(result).toEqual({ error: "Only an expense can be out-of-pocket." });
-      expect(proposal).toBeNull();
     });
 
     it.each([
@@ -689,22 +688,6 @@ describe("add_transaction", () => {
       expect(result).toEqual({
         error: "No account given. Ask the member which Household account pays them back.",
       });
-    });
-  });
-
-  it("answers a category that can't hold money in the account with an error", async () => {
-    const mine = await createGroup(MEMBER, { name: "Mine", visibility: "personal" });
-    const travel = await createCategory(MEMBER, { name: "Travel", groupId: mine.id });
-
-    const { result } = await run("add_transaction", {
-      amount: "250",
-      account_id: gcashId,
-      category_id: travel.id,
-      description: "Flight",
-    });
-
-    expect(result).toEqual({
-      error: "Travel can't hold money in GCash. Choose a Household category.",
     });
   });
 });
