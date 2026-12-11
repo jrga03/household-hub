@@ -2,7 +2,6 @@ import { appendTogether } from "@/lib/events/log";
 import { requestSync } from "@/lib/sync/triggers";
 import { isCreditCard } from "@/lib/accounts/events";
 import type { AccountRow } from "@/lib/accounts/projection";
-import type { Cents } from "@/lib/currency";
 import {
   checkTransactionDetails,
   isTransactionStatus,
@@ -18,7 +17,11 @@ import {
   type TransactionStatus,
 } from "@/lib/transactions/events";
 import { normalizeStatementText } from "@/lib/import/statement";
-import { outOfPocketProblem, transactionAccountProblem } from "@/lib/transactions/choices";
+import {
+  newTransactionProblem,
+  transactionAccountProblem,
+  type TransactionEntry,
+} from "@/lib/transactions/choices";
 import { getTransaction, type TransactionRow } from "@/lib/transactions/projection";
 import type { Actor } from "./accounts";
 import { appenderFor } from "./append";
@@ -44,15 +47,10 @@ export interface NewTransactionInput extends PaidFromInput {
   pinned?: boolean;
 }
 
-export interface TransactionInput {
-  date: string;
-  type: string;
-  amountCents: Cents;
+export interface TransactionInput extends TransactionEntry {
   accountId: string;
   /** Null for Unassigned. */
   categoryId: string | null;
-  description?: string;
-  notes?: string;
 }
 
 export interface PaidFromInput extends TransactionInput {
@@ -116,15 +114,20 @@ export async function addTransaction(
 }
 
 async function appendCreated(actor: Actor, id: string, input: NewTransactionInput) {
-  const details = checkedDetails(input);
-  requireDescription(details);
   const paidByUserId = input.paidByUserId ?? null;
   const status = paidByUserId ? "pending" : (input.status ?? "cleared");
   if (!isTransactionStatus(status)) throw new Error("Choose Cleared or Pending.");
-  const account = await requireAccount(details.accountId);
-  refuse(transactionAccountProblem(account));
-  if (paidByUserId) checkOutOfPocket(actor, paidByUserId, details, account);
-  await checkCategory(details.categoryId, account, null);
+  if (paidByUserId !== null && paidByUserId !== actor.userId) {
+    throw new Error("You can only record your own out-of-pocket expense.");
+  }
+  const account = await requireAccount(input.accountId);
+  const category = input.categoryId === null ? null : await requireCategory(input.categoryId);
+  const { details, problem } = newTransactionProblem(input, {
+    account,
+    category,
+    outOfPocket: paidByUserId !== null,
+  });
+  if (problem !== null) throw new Error(problem.message);
 
   await appendTransactionEvent(actor, { ...account, id }, TRANSACTION_CREATED, {
     ...details,
@@ -139,19 +142,6 @@ async function appendCreated(actor: Actor, id: string, input: NewTransactionInpu
     statementText: normalizeStatementText(input.statementLine ?? "") || null,
     pinned: input.pinned ?? false,
   });
-}
-
-function checkOutOfPocket(
-  actor: Actor,
-  paidByUserId: string,
-  details: TransactionDetails,
-  account: AccountRow
-): void {
-  if (paidByUserId !== actor.userId) {
-    throw new Error("You can only record your own out-of-pocket expense.");
-  }
-  checkOutOfPocketType(details);
-  refuse(outOfPocketProblem(account));
 }
 
 function checkOutOfPocketType(details: TransactionDetails): void {

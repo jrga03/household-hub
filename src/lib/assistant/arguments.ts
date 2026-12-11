@@ -52,21 +52,32 @@ export function optionalCount(args: ToolArguments, key: string): number | undefi
   return value;
 }
 
-/** An account the member can see and still uses; another member's Personal one is as good as unknown. */
-export async function requireUsableAccount(userId: string, id: string): Promise<AccountRow> {
+/** Another member's Personal account is as good as unknown. */
+export async function requireVisibleAccount(userId: string, id: string): Promise<AccountRow> {
   const account = await getAccount(id);
   if (!account || !canSee(userId)(account)) {
     throw new ToolError(`No account has the id ${id}. Use an id from the session context.`);
   }
+  return account;
+}
+
+export async function requireVisibleCategory(userId: string, id: string): Promise<CategoryRow> {
+  const category = await getCategory(id);
+  if (!category || !canSee(userId)(category)) {
+    throw new ToolError(`No category has the id ${id}. Use an id from the session context.`);
+  }
+  return category;
+}
+
+/** An account the member can see and still uses. */
+export async function requireUsableAccount(userId: string, id: string): Promise<AccountRow> {
+  const account = await requireVisibleAccount(userId, id);
   if (account.retired) throw new ToolError(`${account.name} is retired. Use an account in use.`);
   return account;
 }
 
 export async function requireUsableCategory(userId: string, id: string): Promise<CategoryRow> {
-  const category = await getCategory(id);
-  if (!category || !canSee(userId)(category)) {
-    throw new ToolError(`No category has the id ${id}. Use an id from the session context.`);
-  }
+  const category = await requireVisibleCategory(userId, id);
   if (category.retired) {
     throw new ToolError(`${category.name} is retired. Use a category in use.`);
   }

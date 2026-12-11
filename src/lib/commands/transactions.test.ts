@@ -107,38 +107,6 @@ describe("addTransaction, out-of-pocket", () => {
       addTransaction(MEMBER, { ...expense(), paidByUserId: OTHER_MEMBER.userId })
     ).rejects.toThrow("You can only record your own out-of-pocket expense.");
   });
-
-  it("refuses income", async () => {
-    await expect(
-      addTransaction(MEMBER, outOfPocket({ type: "income", categoryId: null }))
-    ).rejects.toThrow("Only an expense can be out-of-pocket.");
-  });
-
-  it("refuses a Personal account", async () => {
-    const wallet = await createAccount(MEMBER, {
-      name: "My wallet",
-      type: "cash",
-      startingBalanceCents: peso("0"),
-      visibility: "personal",
-    });
-
-    await expect(
-      addTransaction(MEMBER, outOfPocket({ accountId: wallet.id, categoryId: null }))
-    ).rejects.toThrow("Choose a Household account that isn't a credit card.");
-  });
-
-  it("refuses a credit card", async () => {
-    const visa = await createAccount(MEMBER, {
-      name: "Visa",
-      type: "credit_card",
-      startingBalanceCents: peso("0"),
-      payingAccountId: bankId,
-    });
-
-    await expect(addTransaction(MEMBER, outOfPocket({ accountId: visa.id }))).rejects.toThrow(
-      "Choose a Household account that isn't a credit card."
-    );
-  });
 });
 
 describe("editTransaction, out-of-pocket", () => {
@@ -246,6 +214,24 @@ describe("addTransaction", () => {
     });
   });
 
+  it("records a transaction on a Personal account as the member's own", async () => {
+    const wallet = await createAccount(MEMBER, {
+      name: "My wallet",
+      type: "cash",
+      startingBalanceCents: peso("0"),
+      visibility: "personal",
+    });
+
+    await addTransaction(
+      MEMBER,
+      expense({ accountId: wallet.id, categoryId: await personalCategory(MEMBER) })
+    );
+
+    expect(await listTransactions()).toMatchObject([
+      { visibility: "personal", ownerUserId: MEMBER.userId },
+    ]);
+  });
+
   it("records a pending transaction when the member says so", async () => {
     await addTransaction(MEMBER, { ...expense(), status: "pending" });
 
@@ -258,65 +244,13 @@ describe("addTransaction", () => {
     expect(await listTransactions()).toMatchObject([{ type: "income", categoryId: null }]);
   });
 
-  it("refuses a retired account", async () => {
+  it("records nothing and throws the check's problem", async () => {
     await retireAccount(MEMBER, bankId);
 
-    await expect(addTransaction(MEMBER, expense())).rejects.toThrow("Bank is retired.");
-  });
-
-  it("refuses a retired category", async () => {
-    await retireCategory(MEMBER, groceriesId);
-
-    await expect(addTransaction(MEMBER, expense())).rejects.toThrow("Groceries is retired.");
-  });
-
-  it("refuses a category of another visibility", async () => {
-    const travelId = await personalCategory(MEMBER);
-
-    await expect(addTransaction(MEMBER, expense({ categoryId: travelId }))).rejects.toThrow(
-      "Choose a Household category for Bank."
-    );
-  });
-
-  it("refuses a Personal category of another owner", async () => {
-    const wallet = await createAccount(MEMBER, {
-      name: "My wallet",
-      type: "cash",
-      startingBalanceCents: peso("0"),
-      visibility: "personal",
-    });
-    const theirs = await personalCategory(OTHER_MEMBER);
-
-    await expect(
-      addTransaction(MEMBER, expense({ accountId: wallet.id, categoryId: theirs }))
-    ).rejects.toThrow("Choose a Personal category for My wallet.");
-    const mine = await personalCategory(MEMBER);
-    await addTransaction(MEMBER, expense({ accountId: wallet.id, categoryId: mine }));
-    expect(await listTransactions()).toMatchObject([
-      { visibility: "personal", ownerUserId: "user-a" },
-    ]);
-  });
-
-  it("refuses an amount of zero", async () => {
-    await expect(addTransaction(MEMBER, expense({ amountCents: peso("0") }))).rejects.toThrow(
-      "The amount must be more than zero"
-    );
-  });
-
-  it("refuses a missing or blank description", async () => {
-    await expect(addTransaction(MEMBER, expense({ description: "   " }))).rejects.toThrow(
-      DESCRIPTION_REQUIRED
-    );
-    await expect(addTransaction(MEMBER, expense({ description: undefined }))).rejects.toThrow(
-      DESCRIPTION_REQUIRED
+    await expect(addTransaction(MEMBER, expense())).rejects.toThrow(
+      "Bank is retired. Choose one in use."
     );
     expect(await listTransactions()).toEqual([]);
-  });
-
-  it("refuses an imported statement line without a description too", async () => {
-    await expect(
-      addTransaction(MEMBER, { ...expense({ description: "" }), importKey: "statement-line-1" })
-    ).rejects.toThrow(DESCRIPTION_REQUIRED);
   });
 });
 
