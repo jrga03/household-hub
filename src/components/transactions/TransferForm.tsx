@@ -1,4 +1,4 @@
-import { useActionState, useRef, useState, type ReactNode } from "react";
+import { useActionState, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AccountSelect } from "@/components/accounts/AccountSelect";
 import { ActionForm } from "@/components/app/ActionForm";
@@ -6,7 +6,7 @@ import { Combobox, type ComboboxGroup, type ComboboxOption } from "@/components/
 import { Field } from "@/components/app/Field";
 import { FormError } from "@/components/app/FormError";
 import { changeWithUndo } from "@/components/app/withUndo";
-import { FormFooter, FULL_ROW } from "@/components/app/FormSheet";
+import { FormFooter } from "@/components/app/FormSheet";
 import { Input } from "@/components/app/Input";
 import { SubmitButton } from "@/components/app/SubmitButton";
 import { Textarea } from "@/components/app/Textarea";
@@ -46,7 +46,6 @@ import {
 import type { TransferRow } from "@/lib/transfers/projection";
 import { errorMessage } from "@/lib/utils";
 import { todayLocalDate } from "@/lib/utils/dates";
-import { useQuickEntryStore } from "@/stores/quickEntryStore";
 import { confirmRemoval } from "./confirmRemoval";
 import {
   AmountField,
@@ -163,7 +162,8 @@ export function TransferForm({
   categories,
   amount,
   onAmountChange,
-  choices,
+  defaultAccountId,
+  onAdded,
   onClose,
 }: {
   actor: Actor;
@@ -174,11 +174,12 @@ export function TransferForm({
   categories: CategoryList;
   amount: Cents | undefined;
   onAmountChange: (amount: Cents | undefined) => void;
-  /** The switches a new entry offers, under the amount. */
-  choices?: ReactNode;
+  /** Where a new transfer leaves from, when it's one of the choices. */
+  defaultAccountId?: string | null;
+  /** Told the account each new transfer leaves from. */
+  onAdded?: (fromAccountId: string) => void;
   onClose: () => void;
 }) {
-  const lastUsedAccountId = useQuickEntryStore((state) => state.lastUsed.accountId);
   const [statusChoice, setStatusChoice] = useState<TransactionStatus>(
     transfer?.status ?? "cleared"
   );
@@ -189,7 +190,7 @@ export function TransferForm({
 
   const [fromId, setFromId] = useState(
     transfer?.fromAccountId ??
-      fromChoices.find((account) => account.id === lastUsedAccountId)?.id ??
+      fromChoices.find((account) => account.id === defaultAccountId)?.id ??
       fromChoices[0]?.id ??
       ""
   );
@@ -250,6 +251,7 @@ export function TransferForm({
           });
         } else {
           await addTransfer(actor, { ...input, status });
+          onAdded?.(input.fromAccountId);
           toast.success("Transfer added");
         }
         onClose();
@@ -264,12 +266,9 @@ export function TransferForm({
 
   if (fromChoices.length < 2 && !transfer) {
     return (
-      <div className="space-y-4">
-        {choices}
-        <p className="text-body text-muted-foreground">
-          A transfer needs two accounts in use, other than credit cards. Add another on Home.
-        </p>
-      </div>
+      <p className="text-body text-muted-foreground">
+        A transfer needs two accounts in use, other than credit cards. Add another on Home.
+      </p>
     );
   }
 
@@ -295,9 +294,7 @@ export function TransferForm({
           onChange={onAmountChange}
           error={problems.fields.amount}
           inputRef={amountRef}
-          className={choices ? FULL_ROW : undefined}
         />
-        {choices}
         <Field label="Date" error={problems.fields.date}>
           <Input
             name="date"

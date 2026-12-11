@@ -1,4 +1,4 @@
-import { useActionState, useRef, useState, type ReactNode } from "react";
+import { useActionState, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AccountSelect } from "@/components/accounts/AccountSelect";
 import { ActionForm } from "@/components/app/ActionForm";
@@ -54,28 +54,28 @@ import { todayLocalDate } from "@/lib/utils/dates";
 export function AllocationForm({
   actor,
   allocation,
-  initialAccountId,
+  defaultAccountId,
   accounts,
   retiredAccounts,
   categories,
   money,
   amount,
   onAmountChange,
-  choices,
+  onAdded,
   onClose,
 }: {
   actor: Actor;
   allocation?: AllocationRow;
-  /** A new move's account, when it's one of the choices; ignored by an edit. */
-  initialAccountId?: string;
+  /** A new allocation's account, when it's one of the choices; ignored by an edit. */
+  defaultAccountId?: string | null;
   accounts: AccountRow[];
   retiredAccounts: AccountRow[];
   categories: CategoryList;
   money: Map<string, AccountMoney>;
   amount: Cents | undefined;
   onAmountChange: (amount: Cents | undefined) => void;
-  /** The switches a new entry offers, under the amount. */
-  choices?: ReactNode;
+  /** Told the account of each new allocation saved. */
+  onAdded?: (accountId: string) => void;
   onClose: () => void;
 }) {
   const allAccounts = [...accounts, ...retiredAccounts];
@@ -83,26 +83,21 @@ export function AllocationForm({
 
   if (accountChoices.length === 0) {
     return (
-      <div className="space-y-4">
-        {choices}
-        <p className="text-body text-muted-foreground">
-          Add a bank, cash or e-wallet account first.
-        </p>
-      </div>
+      <p className="text-body text-muted-foreground">Add a bank, cash or e-wallet account first.</p>
     );
   }
   return (
     <AllocationFields
       actor={actor}
       allocation={allocation}
-      initialAccountId={initialAccountId}
+      defaultAccountId={defaultAccountId}
       accounts={accountChoices}
       allAccounts={allAccounts}
       categories={categories}
       money={money}
       amount={amount}
       onAmountChange={onAmountChange}
-      choices={choices}
+      onAdded={onAdded}
       onClose={onClose}
     />
   );
@@ -133,19 +128,19 @@ function moneyLeft(
 function AllocationFields({
   actor,
   allocation,
-  initialAccountId,
+  defaultAccountId,
   accounts,
   allAccounts,
   categories,
   money,
   amount,
   onAmountChange,
-  choices,
+  onAdded,
   onClose,
 }: {
   actor: Actor;
   allocation?: AllocationRow;
-  initialAccountId?: string;
+  defaultAccountId?: string | null;
   accounts: AccountRow[];
   /** Every account, retired ones too: cards name Card Payments. */
   allAccounts: AccountRow[];
@@ -153,12 +148,12 @@ function AllocationFields({
   money: Map<string, AccountMoney>;
   amount: Cents | undefined;
   onAmountChange: (amount: Cents | undefined) => void;
-  choices?: ReactNode;
+  onAdded?: (accountId: string) => void;
   onClose: () => void;
 }) {
   const [accountId, setAccountId] = useState(
     allocation?.accountId ??
-      accounts.find((account) => account.id === initialAccountId)?.id ??
+      accounts.find((account) => account.id === defaultAccountId)?.id ??
       accounts[0]?.id ??
       ""
   );
@@ -225,6 +220,7 @@ function AllocationFields({
           if (await editAllocation(actor, allocation.id, input)) toast.success("Allocation saved");
         } else {
           await addAllocation(actor, input);
+          onAdded?.(input.accountId);
           toast.success("Money moved");
         }
         onClose();
@@ -264,9 +260,7 @@ function AllocationFields({
           onChange={onAmountChange}
           error={problems.amount}
           inputRef={amountRef}
-          className={choices ? FULL_ROW : undefined}
         />
-        {choices}
         <Field label="Date">
           <Input
             name="date"

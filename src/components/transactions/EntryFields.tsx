@@ -2,7 +2,6 @@ import { useEffect, useId, type RefObject } from "react";
 import { toast } from "sonner";
 import { CurrencyInput } from "@/components/app/CurrencyInput";
 import { Field } from "@/components/app/Field";
-import { FULL_ROW } from "@/components/app/FormSheet";
 import { SegmentedControl } from "@/components/app/SegmentedControl";
 import {
   AMOUNT_PROBLEM,
@@ -13,11 +12,11 @@ import {
   type Cents,
 } from "@/lib/currency";
 import { isLocalDate, type TransactionStatus } from "@/lib/transactions/events";
-import { MOVE_DIRECTION, type EntryDirection } from "@/lib/transactions/filter";
+import { MOVE_DIRECTION, type EntryDirection } from "@/lib/transactions/newEntry";
 import { cn } from "@/lib/utils";
 
 /**
- * A new entry starts at its amount, also after switching to or from Transfer.
+ * A new entry starts at its amount, also after switching to or from Move money.
  * The dialog's own first-field focus runs before the form has loaded its choices.
  */
 export function useFocusNewEntry(amount: RefObject<HTMLInputElement | null>, isNew: boolean) {
@@ -98,7 +97,7 @@ const DIRECTIONS_WITH_MOVE = [
   { value: MOVE_DIRECTION, label: "Move money" },
 ] as const satisfies readonly { value: EntryDirection; label: string }[];
 
-/** Expense, Income and, for a new entry, Move money. Inside a form it submits as `type`. */
+/** Expense, Income and, for a new entry, Move money. */
 export function DirectionChoice({
   value,
   onChange,
@@ -109,8 +108,7 @@ export function DirectionChoice({
   withMove: boolean;
 }) {
   return (
-    <div className={cn("self-end", withMove && FULL_ROW)}>
-      <input type="hidden" name="type" value={value} />
+    <div className="self-end">
       <SegmentedControl<EntryDirection>
         label={withMove ? "Expense, income or move money" : "Expense or income"}
         options={withMove ? DIRECTIONS_WITH_MOVE : DIRECTIONS}

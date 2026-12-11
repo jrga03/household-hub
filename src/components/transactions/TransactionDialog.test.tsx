@@ -18,7 +18,7 @@ import { parsePHP } from "@/lib/currency";
 import { listTransactions, type TransactionRow } from "@/lib/transactions/projection";
 import { listTransfers } from "@/lib/transfers/projection";
 import { listUnpushed } from "@/lib/events/log";
-import { TransactionDialog, TransactionEditor } from "./TransactionDialog";
+import { TransactionDialog } from "./TransactionDialog";
 import { HOUSEHOLD } from "@/test/events";
 
 const MEMBER = { householdId: HOUSEHOLD, userId: "user-a" };
@@ -36,7 +36,7 @@ vi.mock("@/lib/household-members", () => ({
 
 function renderEditor(onClose: () => void, transaction?: TransactionRow) {
   return renderOnTransactions(
-    <TransactionEditor actor={MEMBER} transaction={transaction} onClose={onClose} />
+    <TransactionDialog actor={MEMBER} transaction={transaction} onClose={onClose} />
   );
 }
 
@@ -63,7 +63,7 @@ beforeEach(async () => {
   await resetLocalDatabase();
 });
 
-describe("TransactionEditor", () => {
+describe("TransactionDialog", () => {
   it("keeps the chosen account and the typed amount after an invalid amount", async () => {
     await createAccount(MEMBER, { name: "BPI", type: "bank", startingBalanceCents: parsePHP("0") });
     const gcash = await createAccount(MEMBER, {
@@ -207,6 +207,7 @@ describe("TransactionEditor", () => {
       renderEditor(vi.fn(), transaction);
       expect(await screen.findByRole("button", { name: "Save" })).toBeVisible();
       expect(addAnother()).toBeNull();
+      expect(screen.queryByRole("radio", { name: "Move money" })).not.toBeInTheDocument();
     });
   });
 
@@ -233,6 +234,58 @@ describe("TransactionEditor", () => {
 
     expect(await screen.findByRole("dialog", { name: "Move money" })).toBeInTheDocument();
     expect(await screen.findByRole("radio", { name: "Between accounts" })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Income" }));
+    expect(await screen.findByRole("dialog", { name: "Add transaction" })).toBeInTheDocument();
+  });
+
+  it("starts the next entry on the account the last move left from", async () => {
+    await createAccount(MEMBER, { name: "BPI", type: "bank", startingBalanceCents: parsePHP("0") });
+    await createAccount(MEMBER, {
+      name: "GCash",
+      type: "e_wallet",
+      startingBalanceCents: parsePHP("0"),
+    });
+    const onClose = vi.fn();
+    const first = renderEditor(onClose);
+
+    fireEvent.click(await screen.findByRole("radio", { name: "Move money" }));
+    fireEvent.click(await screen.findByLabelText("From"));
+    fireEvent.click(await screen.findByRole("option", { name: "GCash" }));
+    fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add transfer" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    first.unmount();
+
+    renderEditor(vi.fn());
+    expect(await screen.findByLabelText("Account")).toHaveTextContent("GCash");
+  });
+
+  it("starts the next entry on the account of the last allocation", async () => {
+    await createAccount(MEMBER, { name: "BPI", type: "bank", startingBalanceCents: parsePHP("0") });
+    await createAccount(MEMBER, {
+      name: "GCash",
+      type: "e_wallet",
+      startingBalanceCents: parsePHP("0"),
+    });
+    const { id: groupId } = await createGroup(MEMBER, { name: "Food" });
+    await createCategory(MEMBER, { name: "Groceries", groupId });
+    const onClose = vi.fn();
+    const first = renderEditor(onClose);
+
+    fireEvent.click(await screen.findByRole("radio", { name: "Move money" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Between categories" }));
+    fireEvent.click(await screen.findByLabelText("Account"));
+    fireEvent.click(await screen.findByRole("option", { name: "GCash" }));
+    fireEvent.click(screen.getByLabelText("To"));
+    fireEvent.click(await screen.findByRole("option", { name: /Groceries/ }));
+    fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Move money" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    first.unmount();
+
+    renderEditor(vi.fn());
+    expect(await screen.findByLabelText("Account")).toHaveTextContent("GCash");
   });
 
   it("carries the amount into a transfer and records it as pending", async () => {
