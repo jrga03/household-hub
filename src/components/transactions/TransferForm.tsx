@@ -5,7 +5,6 @@ import { ActionForm } from "@/components/app/ActionForm";
 import { Combobox, type ComboboxGroup, type ComboboxOption } from "@/components/app/Combobox";
 import { Field } from "@/components/app/Field";
 import { FormError } from "@/components/app/FormError";
-import { changeWithUndo } from "@/components/app/withUndo";
 import { FormFooter } from "@/components/app/FormSheet";
 import { Input } from "@/components/app/Input";
 import { SubmitButton } from "@/components/app/SubmitButton";
@@ -24,8 +23,6 @@ import type { Actor } from "@/lib/commands/accounts";
 import {
   addTransfer,
   editTransfer,
-  removeTransfer,
-  restoreTransfer,
   setTransferStatus,
   type TransferInput,
 } from "@/lib/commands/transfers";
@@ -37,7 +34,6 @@ import {
   NOTES_MAX_LENGTH,
   type TransactionStatus,
 } from "@/lib/transactions/events";
-import { transferLabel } from "@/lib/transfers/events";
 import {
   transferEnvelopeChoices,
   transferFromChoices,
@@ -46,7 +42,7 @@ import {
 import type { TransferRow } from "@/lib/transfers/projection";
 import { errorMessage } from "@/lib/utils";
 import { todayLocalDate } from "@/lib/utils/dates";
-import { confirmRemoval } from "./confirmRemoval";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
 import {
   AmountField,
   formProblem,
@@ -61,25 +57,6 @@ import {
 } from "./EntryFields";
 import { transferName } from "./transferName";
 import { useFocusFirstProblem } from "@/hooks/useFocusFirstProblem";
-
-/**
- * Asks first, then removes the transfer, offering Undo (a restore event) in
- * the toast. Resolves whether it was removed.
- */
-export async function removeTransferWithUndo(
-  actor: Actor,
-  transfer: TransferRow,
-  name: string
-): Promise<boolean> {
-  if (!(await confirmRemoval(name, transfer.amountCents))) return false;
-  return changeWithUndo({
-    change: () => removeTransfer(actor, transfer.id),
-    undo: () => restoreTransfer(actor, transfer.id),
-    done: `Removed ${name || transferLabel(transfer)}`,
-    failed: "Couldn't remove the transfer.",
-    undoFailed: "Couldn't restore the transfer.",
-  });
-}
 
 /** The permitted envelopes as Combobox props; Unassigned, when permitted, is the empty choice. */
 function envelopeChoices(
@@ -277,7 +254,7 @@ export function TransferForm({
     const accountNameOf = (id: string) =>
       allAccounts.find((account) => account.id === id)?.name ?? "";
     const name = transferName(transfer, accountNameOf, null);
-    if (await removeTransferWithUndo(actor, transfer, name)) onClose();
+    if (await removeRowsWithUndo(actor, [transfer], name)) onClose();
   };
 
   return (

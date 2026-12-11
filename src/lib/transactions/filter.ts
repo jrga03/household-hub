@@ -1,5 +1,6 @@
 import uFuzzy from "@leeoniya/ufuzzy";
 import type { Envelope } from "@/lib/allocations/events";
+import { envelopesOf } from "@/lib/allocations/envelope";
 import { diffCents, parsePHPUnbounded, sumCents, type Cents } from "@/lib/currency";
 import type { BalanceCorrectionRow } from "@/lib/corrections/projection";
 import { isVisibility, type Visibility } from "@/lib/events/ownership";
@@ -111,14 +112,8 @@ function categoryFilterKey(envelope: Envelope): string | null {
 }
 
 /** Whether the category filter's value matches a row; a transfer matches on either envelope. */
-function matchesCategory(row: ListRow, category: string): boolean {
-  if (isTransaction(row)) return (row.categoryId ?? UNASSIGNED_FILTER) === category;
-  if (isCorrection(row)) return categoryFilterKey(row.envelope) === category;
-  return (
-    categoryFilterKey(row.fromEnvelope) === category ||
-    categoryFilterKey(row.toEnvelope) === category
-  );
-}
+const matchesCategory = (row: ListRow, category: string) =>
+  envelopesOf(row).some((envelope) => categoryFilterKey(envelope) === category);
 
 const touchesAccount = (row: ListRow, accountId: string) =>
   isTransfer(row)

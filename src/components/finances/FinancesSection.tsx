@@ -23,7 +23,7 @@ import { attentionFeed } from "@/lib/finances/attention";
 import type { BudgetStatusCounts, FinanceOverview } from "@/lib/finances/overview";
 import { readFinanceView, rememberFinanceView, type FinanceView } from "@/lib/finances/view";
 import { readOwed } from "@/lib/review/count";
-import { statusOf, type ListRow as TransactionRow } from "@/lib/transactions/filter";
+import { statusOf, type ListRow as ListedRow } from "@/lib/transactions/filter";
 import { cn } from "@/lib/utils";
 import { daysLeftInMonth, localMonth, monthLabel, parseLocalDate } from "@/lib/utils/dates";
 import { AttentionFeed } from "./AttentionFeed";
@@ -228,7 +228,7 @@ function Count({ label, count, className }: { label: string; count: number; clas
   );
 }
 
-function Latest({ actor, rows }: { actor: Actor; rows: TransactionRow[] }) {
+function Latest({ actor, rows }: { actor: Actor; rows: ListedRow[] }) {
   const names = useRowNames(actor);
 
   return (

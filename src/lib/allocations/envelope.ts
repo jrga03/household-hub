@@ -1,4 +1,8 @@
-import { sameEnvelope, type Envelope } from "@/lib/allocations/events";
+import type { AllocationRow } from "@/lib/allocations/projection";
+import { sameEnvelope, UNASSIGNED_ENVELOPE, type Envelope } from "@/lib/allocations/events";
+import type { BalanceCorrectionRow } from "@/lib/corrections/projection";
+import type { TransactionRow } from "@/lib/transactions/projection";
+import type { TransferRow } from "@/lib/transfers/projection";
 
 export function envelopeLabel(
   envelope: Envelope,
@@ -19,4 +23,20 @@ export function transferEnvelopeLabel(
   const from = envelopeLabel(transfer.fromEnvelope, categories, accounts);
   if (sameEnvelope(transfer.fromEnvelope, transfer.toEnvelope)) return from;
   return `${from} → ${envelopeLabel(transfer.toEnvelope, categories, accounts)}`;
+}
+
+/** The envelopes a record touches; a transaction without a category touches Unassigned. */
+export function envelopesOf(
+  record: TransactionRow | TransferRow | BalanceCorrectionRow | AllocationRow
+): Envelope[] {
+  if ("categoryId" in record) {
+    return [
+      record.categoryId === null
+        ? UNASSIGNED_ENVELOPE
+        : { kind: "category", id: record.categoryId },
+    ];
+  }
+  if ("fromEnvelope" in record) return [record.fromEnvelope, record.toEnvelope];
+  if ("envelope" in record) return [record.envelope];
+  return [record.from, record.to];
 }

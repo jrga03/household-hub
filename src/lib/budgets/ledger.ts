@@ -5,6 +5,7 @@
  */
 
 import type { AccountRow } from "@/lib/accounts/projection";
+import { envelopesOf } from "@/lib/allocations/envelope";
 import type { AllocationRow } from "@/lib/allocations/projection";
 import type { BalanceCorrectionRow } from "@/lib/corrections/projection";
 import { diffCents, sumCents, ZERO_CENTS, type Cents } from "@/lib/currency";
@@ -71,16 +72,10 @@ function changeFrom(categoryId: string, accounts: AccountRow[], entry: LedgerRec
   });
 }
 
-function touches(categoryId: string, entry: LedgerRecord): boolean {
-  const isCategory = (envelope: AllocationRow["from"]) =>
-    envelope.kind === "category" && envelope.id === categoryId;
-  if (entry.kind === "transaction") return entry.record.categoryId === categoryId;
-  if (entry.kind === "correction") return isCategory(entry.record.envelope);
-  if (entry.kind === "transfer") {
-    return isCategory(entry.record.fromEnvelope) || isCategory(entry.record.toEnvelope);
-  }
-  return isCategory(entry.record.from) || isCategory(entry.record.to);
-}
+const touches = (categoryId: string, entry: LedgerRecord) =>
+  envelopesOf(entry.record).some(
+    (envelope) => envelope.kind === "category" && envelope.id === categoryId
+  );
 
 const inOrder = (a: LedgerRecord, b: LedgerRecord) =>
   a.record.date.localeCompare(b.record.date) ||

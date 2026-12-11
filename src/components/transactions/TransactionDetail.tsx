@@ -12,7 +12,8 @@ import type { TransactionRow } from "@/lib/transactions/projection";
 import type { TransferRow } from "@/lib/transfers/projection";
 import { cn } from "@/lib/utils";
 import { parseLocalDate } from "@/lib/utils/dates";
-import { removeRow, useStatusToggle } from "./rowActions";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
+import { useStatusToggle } from "./rowActions";
 import type { RowDisplay } from "./rowDisplay";
 import { TransactionDialog } from "./TransactionDialog";
 
@@ -79,7 +80,7 @@ export function TransactionDetail({
         <Button
           variant="ghost"
           className="ml-auto text-destructive"
-          onClick={() => void removeRow(actor, row, display.label)}
+          onClick={() => void removeRowsWithUndo(actor, [row], display.label)}
         >
           Remove
         </Button>

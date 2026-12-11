@@ -2,15 +2,12 @@ import { useTransition } from "react";
 import { CircleCheck, CircleDashed, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/app/Button";
-import { removeCorrectionWithUndo } from "@/components/corrections/CorrectionDialog";
 import type { Actor } from "@/lib/commands/accounts";
-import { setTransactionStatus } from "@/lib/commands/transactions";
-import { setTransferStatus } from "@/lib/commands/transfers";
+import { setRowsStatus } from "@/lib/commands/rows";
 import type { TransactionStatus } from "@/lib/transactions/events";
-import { isCorrection, isTransfer, statusOf, type ListRow } from "@/lib/transactions/filter";
+import { isCorrection, statusOf, type ListRow } from "@/lib/transactions/filter";
 import { errorMessage } from "@/lib/utils";
-import { removeWithUndo } from "./removeWithUndo";
-import { removeTransferWithUndo } from "./TransferForm";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
 
 const OTHER_STATUS: Record<TransactionStatus, TransactionStatus> = {
   cleared: "pending",
@@ -27,22 +24,14 @@ export function useStatusToggle(actor: Actor, row: ListRow) {
   const toggle = (onChanged?: () => void) =>
     startChanging(async () => {
       try {
-        if (isCorrection(row)) return;
-        if (isTransfer(row)) await setTransferStatus(actor, row.id, toggleTo);
-        else await setTransactionStatus(actor, row.id, toggleTo);
+        const { failed } = await setRowsStatus(actor, [row], toggleTo);
+        if (failed[0]) throw new Error(failed[0].reason);
         onChanged?.();
       } catch (caught) {
         toast.error(errorMessage(caught, "Couldn't change the status."));
       }
     });
   return { canToggle: !isCorrection(row), toggleTo, changing, toggle };
-}
-
-/** Asks first, then removes the row with Undo in the toast. Resolves whether it was removed. */
-export function removeRow(actor: Actor, row: ListRow, label: string): Promise<boolean> {
-  if (isCorrection(row)) return removeCorrectionWithUndo(actor, row);
-  if (isTransfer(row)) return removeTransferWithUndo(actor, row, label);
-  return removeWithUndo(actor, row);
 }
 
 /** A row's quick actions: mark cleared or pending, and remove. */
@@ -74,7 +63,7 @@ export function RowQuickActions({
         variant="ghost"
         size="icon-sm"
         aria-label={`Remove ${label}`}
-        onClick={() => void removeRow(actor, row, label)}
+        onClick={() => void removeRowsWithUndo(actor, [row], label)}
       >
         <Trash2 aria-hidden="true" />
       </Button>

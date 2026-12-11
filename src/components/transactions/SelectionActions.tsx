@@ -17,55 +17,14 @@ import {
   changeTransactionsCategory,
   markOwedAgain,
   markPaidBack,
-  removeTransactions,
-  restoreTransactions,
 } from "@/lib/commands/transactions";
 import type { BulkResult } from "@/lib/commands/bulk";
-import { removeTransfers, restoreTransfers } from "@/lib/commands/transfers";
-import { removeBalanceCorrections, restoreBalanceCorrections } from "@/lib/commands/corrections";
-import { confirm } from "@/lib/confirm";
-import { isCorrection, isTransaction, isTransfer, type ListRow } from "@/lib/transactions/filter";
+import { isTransaction, type ListRow } from "@/lib/transactions/filter";
+import { reportBulk, reportFailures } from "./bulkFeedback";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
 import { isOpenOutOfPocket } from "@/lib/transactions/owed";
 import type { TransactionRow } from "@/lib/transactions/projection";
 import { countOf, errorMessage } from "@/lib/utils";
-
-const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
-
-/** "5 transactions", "1 transfer" or "2 transactions, 1 transfer and 1 correction". */
-function rowsCount(ids: string[], rows: ListRow[]): string {
-  const counted = rows.filter((row) => ids.includes(row.id));
-  const transfers = counted.filter(isTransfer).length;
-  const corrections = counted.filter(isCorrection).length;
-  const transactions = ids.length - transfers - corrections;
-  const parts = [
-    transactions > 0 || transfers + corrections === 0
-      ? countOf(transactions, "transaction", "transactions")
-      : null,
-    transfers > 0 ? countOf(transfers, "transfer", "transfers") : null,
-    corrections > 0 ? countOf(corrections, "correction", "corrections") : null,
-  ];
-  return conjunction.format(parts.filter((part) => part !== null));
-}
-
-interface ByKind {
-  transactions: (ids: string[]) => Promise<BulkResult>;
-  transfers: (ids: string[]) => Promise<BulkResult>;
-  corrections: (ids: string[]) => Promise<BulkResult>;
-}
-
-/** Runs each kind's command on its own part of the selection. */
-async function splitByKind(rows: ListRow[], commands: ByKind): Promise<BulkResult> {
-  const idsOf = (matches: (row: ListRow) => boolean) => rows.filter(matches).map((row) => row.id);
-  const results = [
-    await commands.transactions(idsOf(isTransaction)),
-    await commands.transfers(idsOf(isTransfer)),
-    await commands.corrections(idsOf(isCorrection)),
-  ];
-  return {
-    changed: results.flatMap((result) => result.changed),
-    failed: results.flatMap((result) => result.failed),
-  };
-}
 
 /** The categories every selected transaction can use, by group. */
 function categoriesFittingAll(
@@ -79,13 +38,6 @@ function categoriesFittingAll(
   });
   if (records.length < selected.length) return [];
   return groupCategoryChoices(list, categoryChoicesForAll(list, records));
-}
-
-function reportFailures(result: BulkResult, rows: ListRow[]) {
-  const [first] = result.failed;
-  if (!first) return;
-  const failedIds = result.failed.map((failure) => failure.id);
-  toast.error(`${rowsCount(failedIds, rows)} unchanged: ${first.reason}`);
 }
 
 interface SelectionActionsProps {
@@ -106,7 +58,6 @@ export function SelectionActions({
   onDone,
 }: SelectionActionsProps) {
   const [acting, startActing] = useTransition();
-  const ids = selected.map((row) => row.id);
   // Transfers and corrections carry an envelope, not a category; Change category skips them.
   const transactions = selected.filter(isTransaction);
   const transactionIds = transactions.map((transaction) => transaction.id);
@@ -119,9 +70,7 @@ export function SelectionActions({
     startActing(async () => {
       try {
         const result = await command();
-        reportFailures(result, selected);
-        if (result.changed.length > 0) onChanged(result);
-        else if (result.failed.length === 0) toast.info(alreadyMessage);
+        if (reportBulk(result, selected, alreadyMessage)) onChanged(result);
         // Kept when nothing could change, so the member can retry.
         if (result.changed.length > 0 || result.failed.length === 0) onDone();
       } catch (caught) {
@@ -139,41 +88,10 @@ export function SelectionActions({
       "They're already in that category."
     );
 
-  const remove = async () => {
-    const confirmed = await confirm({
-      title: `Remove ${rowsCount(ids, selected)}?`,
-      description: "You can undo it right after.",
-      confirmLabel: "Remove",
-      destructive: true,
+  const remove = () =>
+    startActing(async () => {
+      if (await removeRowsWithUndo(actor, selected)) onDone();
     });
-    if (!confirmed) return;
-    runBulk(
-      () =>
-        splitByKind(selected, {
-          transactions: (some) => removeTransactions(actor, some),
-          transfers: (some) => removeTransfers(actor, some),
-          corrections: (some) => removeBalanceCorrections(actor, some),
-        }),
-      (result) =>
-        undoToast(
-          `Removed ${rowsCount(result.changed, selected)}`,
-          () =>
-            void splitByKind(
-              selected.filter((row) => result.changed.includes(row.id)),
-              {
-                transactions: (some) => restoreTransactions(actor, some),
-                transfers: (some) => restoreTransfers(actor, some),
-                corrections: (some) => restoreBalanceCorrections(actor, some),
-              }
-            ).then(
-              (restored) => reportFailures(restored, selected),
-              (caught: unknown) =>
-                toast.error(errorMessage(caught, "Couldn't restore the transactions."))
-            )
-        ),
-      "They're already removed."
-    );
-  };
 
   const payBack = () =>
     runBulk(
@@ -219,11 +137,7 @@ export function SelectionActions({
           Mark paid back
         </Button>
       )}
-      <Button
-        variant="destructive"
-        disabled={acting || selected.length === 0}
-        onClick={() => void remove()}
-      >
+      <Button variant="destructive" disabled={acting || selected.length === 0} onClick={remove}>
         Remove
       </Button>
     </div>

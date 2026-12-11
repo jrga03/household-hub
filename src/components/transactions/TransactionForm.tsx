@@ -30,6 +30,7 @@ import {
   DESCRIPTION_MAX_LENGTH,
   isTransactionStatus,
   NOTES_MAX_LENGTH,
+  transactionLabel,
   type TransactionStatus,
   type TransactionType,
 } from "@/lib/transactions/events";
@@ -58,7 +59,7 @@ import {
   type EntryProblems,
 } from "./EntryFields";
 import { PaidFromLine } from "./PaidFromSelect";
-import { removeWithUndo } from "./removeWithUndo";
+import { removeRowsWithUndo } from "./removeRowsWithUndo";
 
 const OUT_OF_POCKET = "out-of-pocket";
 /** A status, or Out-of-pocket: pending, paid by the member recording it (ADR 0012). */
@@ -255,7 +256,11 @@ function TransactionFields({
   const formRef = useFocusFirstProblem(problems);
 
   const remove = async () => {
-    if (transaction && (await removeWithUndo(actor, transaction))) onClose();
+    if (
+      transaction &&
+      (await removeRowsWithUndo(actor, [transaction], transactionLabel(transaction)))
+    )
+      onClose();
   };
 
   return (
