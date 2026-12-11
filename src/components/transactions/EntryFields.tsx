@@ -2,7 +2,6 @@ import { useEffect, useId, type RefObject } from "react";
 import { toast } from "sonner";
 import { CurrencyInput } from "@/components/app/CurrencyInput";
 import { Field } from "@/components/app/Field";
-import { FULL_ROW } from "@/components/app/FormSheet";
 import { SegmentedControl } from "@/components/app/SegmentedControl";
 import {
   AMOUNT_PROBLEM,
@@ -109,7 +108,7 @@ export function DirectionChoice({
   withMove: boolean;
 }) {
   return (
-    <div className={cn("self-end", withMove && FULL_ROW)}>
+    <div className="self-end">
       <SegmentedControl<EntryDirection>
         label={withMove ? "Expense, income or move money" : "Expense or income"}
         options={withMove ? DIRECTIONS_WITH_MOVE : DIRECTIONS}

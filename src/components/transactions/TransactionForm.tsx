@@ -105,7 +105,6 @@ interface TransactionFormProps {
   transaction?: TransactionRow;
   /** A new transaction's type, chosen above the form; an edit switches its own. */
   newType?: TransactionType;
-  /** The accounts in use. */
   accounts: AccountRow[];
   retiredAccounts: AccountRow[];
   categories: CategoryList;
@@ -192,10 +191,10 @@ function TransactionFields({
   // A category of another visibility can't follow the account change.
   const shownCategoryId =
     categoryId === UNASSIGNED || isChoice(categoryId) ? categoryId : UNASSIGNED;
-  // New money lands in Unassigned unless the member names a category.
-  const [typeShown, setTypeShown] = useState(type);
-  if (type !== typeShown) {
-    setTypeShown(type);
+  // Switching a new entry to income starts it in Unassigned again.
+  const [previousType, setPreviousType] = useState(type);
+  if (type !== previousType) {
+    setPreviousType(type);
     if (type === "income" && !transaction) setCategoryId(UNASSIGNED);
   }
 
@@ -267,7 +266,6 @@ function TransactionFields({
       className="space-y-4"
       aria-label={transaction ? "Edit transaction" : "Add transaction"}
     >
-      {/* The amount comes first, so the dialog opens with it focused. */}
       <div className="grid grid-cols-1 gap-4 @[480px]:grid-cols-2">
         <AmountField
           key={entryCount}
